@@ -24,6 +24,10 @@ TestCase {
             paneVisible: true
         }
     }
+    Component {
+        id: visibilitySpy
+        SignalSpy { signalName: "visibleChanged" }
+    }
 
     function make() {
         const panel = createTemporaryObject(component, test)
@@ -84,6 +88,28 @@ TestCase {
         $cmdlineFixture.hideCmdline(1)
         verify(!p.visible)
         compare(p.activeRow, null)
+    }
+
+    function test_caret_blink() {
+        const p = make()
+        show("abc", 1)
+        const caret = findChild(p, "commandCaret")
+        const toggles = createTemporaryObject(visibilitySpy, test, {target: caret})
+        wait(250)
+        compare(toggles.count, 0)
+        $cmdlineFixture.setCursorShape("block", 100, true, 100, 50, 50)
+        verify(caret.visible)
+        tryCompare(caret, "visible", false)
+        tryCompare(caret, "visible", true)
+        tryCompare(caret, "visible", false)
+        $cmdlineFixture.setPosition(1, 2)
+        verify(caret.visible)
+        tryCompare(caret, "visible", false)
+        $cmdlineFixture.setCursorShape("block", 100)
+        verify(caret.visible)
+        toggles.clear()
+        wait(250)
+        compare(toggles.count, 0)
     }
 
     function test_caret_shapes() {

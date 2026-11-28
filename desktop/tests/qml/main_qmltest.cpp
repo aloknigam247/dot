@@ -100,13 +100,20 @@ public:
                  { "underline", format.fontUnderline() } };
     }
     Q_INVOKABLE void resetCmdline() { m_connector->cmdline()->reset(); }
-    Q_INVOKABLE void setCursorShape(const QString &shape, int cellPercentage, bool enabled = true) {
+    Q_INVOKABLE void setCursorShape(const QString &shape, int cellPercentage, bool enabled = true,
+                                    int blinkWait = 0, int blinkOn = 0, int blinkOff = 0) {
         msgpack::sbuffer buffer;
         msgpack::packer<msgpack::sbuffer> pk(buffer);
         pk.pack_array(1);
-        pk.pack_map(3);
+        pk.pack_map(6);
         pk.pack("attr_id");
         pk.pack(0);
+        pk.pack("blinkoff");
+        pk.pack(blinkOff);
+        pk.pack("blinkon");
+        pk.pack(blinkOn);
+        pk.pack("blinkwait");
+        pk.pack(blinkWait);
         pk.pack("cell_percentage");
         pk.pack(cellPercentage);
         pk.pack("cursor_shape");
