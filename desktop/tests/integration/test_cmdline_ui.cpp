@@ -131,6 +131,17 @@ private slots:
         QTRY_VERIFY(h->conn.grid()->dumpAscii().contains(QStringLiteral("E117:")));
     }
 
+    void hiddenPanelKeepsGridCursor() {
+        h->conn.colorPalette()->invalidateChrome(QStringLiteral("test"));
+        QVERIFY(!h->panel->property("available").toBool());
+        h->type(":");
+        QTRY_COMPARE(h->conn.cmdline()->activeLevel(), 1);
+        QVERIFY(!h->panel->isVisible());
+        QVERIFY(h->cursor->isVisible());
+        QTest::keyClick(h->window, Qt::Key_Escape);
+        QTRY_COMPARE(h->conn.cmdline()->activeLevel(), 0);
+    }
+
     void nestedPanelRestoresOuter() {
         h->type(":echo ");
         QTRY_COMPARE(h->text(), QStringLiteral("echo "));

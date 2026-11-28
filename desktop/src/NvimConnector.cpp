@@ -376,8 +376,8 @@ void NvimConnector::requestPromptStyle(int highlightId) {
         pk.pack(highlightId);
         pk.pack("link");
         pk.pack(false);
-    }, [this, generation = m_promptStyleGeneration, highlightId](RpcResult result) {
-        if(generation != m_promptStyleGeneration) return;
+    }, [this, generation = m_colorGeneration, highlightId](RpcResult result) {
+        if(generation != m_colorGeneration || !m_rpc->isRunning()) return;
         if(!result) {
             qWarning().noquote() << QStringLiteral("Could not resolve prompt highlight %1: %2")
                                         .arg(highlightId)
@@ -980,7 +980,6 @@ void NvimConnector::onRpcDisconnected() {
         // connectToAddress fails the old channel's pending callbacks, so cancel first and let
         // the in-flight selection's reply arrive stale.
         m_tabpages->cancelSelection(QStringLiteral("Neovim restarted"));
-        ++m_promptStyleGeneration;
         m_rpc->connectToAddress(m_restartListenAddr);
         return;
     }

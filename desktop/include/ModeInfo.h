@@ -42,9 +42,6 @@ class ModeInfo : public QObject {
     Q_PROPERTY(bool cursorStyleEnabled READ cursorStyleEnabled NOTIFY currentChanged)
     Q_PROPERTY(bool currentHighlightValid READ currentHighlightValid NOTIFY currentChanged)
     Q_PROPERTY(bool currentModeValid READ currentModeValid NOTIFY currentChanged)
-    Q_PROPERTY(int blinkOff READ blinkOff NOTIFY currentChanged)
-    Q_PROPERTY(int blinkOn READ blinkOn NOTIFY currentChanged)
-    Q_PROPERTY(int blinkWait READ blinkWait NOTIFY currentChanged)
 
 public:
     explicit ModeInfo(QObject *parent = nullptr);

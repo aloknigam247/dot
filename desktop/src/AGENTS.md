@@ -10,8 +10,8 @@ Add source/header pairs there, not to a separate handwritten inventory.
   [ArgvParser.h](../include/ArgvParser.h).
 - **Configuration:** [Config.cpp](Config.cpp), [ConfigCliReader.cpp](ConfigCliReader.cpp), and
   [ConfigGGlobalReader.cpp](ConfigGGlobalReader.cpp).
-- **Cursor:** [CursorBlinkState.cpp](CursorBlinkState.cpp), [CursorItem.cpp](CursorItem.cpp), and
-  [ModeInfo.cpp](ModeInfo.cpp).
+- **Cursor:** [CursorBlink.cpp](CursorBlink.cpp), [CursorBlinkState.cpp](CursorBlinkState.cpp),
+  [CursorItem.cpp](CursorItem.cpp), and [ModeInfo.cpp](ModeInfo.cpp).
 - **Grid and transport:** follow the [desktop data flow](../AGENTS.md#data-flow).
 - **Images:** [ImageItem.cpp](ImageItem.cpp), [ImageModel.cpp](ImageModel.cpp), and
   [dot_backend.lua](../lua/dot_backend.lua).

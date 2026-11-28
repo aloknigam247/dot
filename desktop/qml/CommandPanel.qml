@@ -234,32 +234,15 @@ Item {
                 clip: true
                 radius: panel.metrics.cursorCornerRadius
                 visible: blink.shown
-                // Same phases as the grid cursor: solid for blinkwait + blinkon after activity, then off and on.
-                Timer {
+                CursorBlink {
                     id: blink
-                    property bool shown: true
-                    readonly property ModeInfo mode: panel.connector.modeInfo
-                    function reset() {
-                        shown = true
-                        interval = mode.blinkWait + mode.blinkOn
-                        if (panel.visible && mode.blinkWait > 0 && mode.blinkOn > 0 && mode.blinkOff > 0) restart()
-                        else stop()
-                    }
-                    onTriggered: {
-                        shown = !shown
-                        interval = shown ? mode.blinkOn : mode.blinkOff
-                        start()
-                    }
+                    active: panel.visible
+                    mode: panel.connector.modeInfo
                 }
                 Connections {
                     target: panel
-                    function onCursorPositionChanged() { blink.reset() }
-                    function onDisplayedTextChanged() { blink.reset() }
-                    function onVisibleChanged() { blink.reset() }
-                }
-                Connections {
-                    target: panel.connector.modeInfo
-                    function onCurrentChanged() { blink.reset() }
+                    function onCursorPositionChanged() { blink.notifyActivity() }
+                    function onDisplayedTextChanged() { blink.notifyActivity() }
                 }
                 // Like the grid cursor, the block redraws the grapheme under it alone with its carried style.
                 Text {
