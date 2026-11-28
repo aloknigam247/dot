@@ -9,6 +9,7 @@ Item {
     property alias cellWidth:  baseGrid.cellWidth
     property alias cellHeight: baseGrid.cellHeight
     property alias metrics: desktopMetrics
+    property bool commandPanelVisible: false
 
     // Global grid (id=1) backs the whole shell.
     GridItem {
@@ -38,6 +39,7 @@ Item {
     // without a separate signal hop.
     CursorItem {
         anchors.fill: baseGrid
+        visible: !root.commandPanelVisible
         z: 99
         connector:    $connector
         cellWidth:    baseGrid.cellWidth

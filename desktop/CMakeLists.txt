@@ -83,6 +83,7 @@ set(DOT_LIB_SOURCES
     src/Config.cpp              include/Config.h
     src/ConfigCliReader.cpp     include/ConfigCliReader.h
     src/ConfigGGlobalReader.cpp include/ConfigGGlobalReader.h
+    src/CursorBlink.cpp         include/CursorBlink.h
     src/CursorBlinkState.cpp    include/CursorBlinkState.h
     src/CursorItem.cpp          include/CursorItem.h
     src/GridItem.cpp            include/GridItem.h
@@ -126,6 +127,7 @@ qt_add_qml_module(dot_lib
     VERSION 1.0
     QML_FILES
         qml/ChatPanel.qml
+        qml/CommandPanel.qml
         qml/DesktopMetrics.qml
         qml/Main.qml
         qml/NeutralButton.qml
