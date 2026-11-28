@@ -1,3 +1,9 @@
+## [1.9.0](https://github.com/aloknigam247/dot/compare/dot-v1.8.0...dot-v1.9.0) (2026-11-28)
+
+### Added
+
+* **ui:** execute commands through the panel ([#317](https://github.com/aloknigam247/dot/issues/317)) ([a3e4b41](https://github.com/aloknigam247/dot/commit/a3e4b41090c2e6814f3538846aeba1e2614b9077)), closes [#118](https://github.com/aloknigam247/dot/issues/118)
+
 ## [1.8.0](https://github.com/aloknigam247/dot/compare/dot-v1.7.0...dot-v1.8.0) (2026-11-28)
 
 ### Added
