@@ -112,6 +112,22 @@ TestCase {
         compare(toggles.count, 0)
     }
 
+    function test_caret_holds_through_text_replacement() {
+        const p = make()
+        $cmdlineFixture.showCmdline(1, ":", "", [chunk("abc", 12)], 1, 0)
+        const caret = findChild(p, "commandCaret")
+        const x = caret.x
+        verify(x > 0)
+        $cmdlineFixture.defineHighlight(12, {foreground: 0xabcdef})
+        $cmdlineFixture.emitFlush()
+        compare($cmdlineFixture.renderedAt(findChild(p, "commandLayout"), 1).foreground, "#abcdef")
+        compare(caret.x, x)
+        checkCaret(p, 2)
+        show("xyz", 1)
+        compare(caret.x, x)
+        checkCaret(p, 2)
+    }
+
     function test_caret_shapes() {
         const p = make()
         show("abc", 1)

@@ -1,8 +1,29 @@
+#include <msgpack.hpp>
 #include <QtTest>
 
+#include "CursorBlink.h"
 #include "CursorBlinkState.h"
 
 using namespace dot;
+
+namespace {
+
+void setBlink(ModeInfo &mode, int wait, int on, int off) {
+    msgpack::sbuffer buffer;
+    msgpack::packer<msgpack::sbuffer> packer(&buffer);
+    packer.pack_array(1);
+    packer.pack_map(3);
+    packer.pack("blinkoff");
+    packer.pack(off);
+    packer.pack("blinkon");
+    packer.pack(on);
+    packer.pack("blinkwait");
+    packer.pack(wait);
+    mode.setModes(msgpack::unpack(buffer.data(), buffer.size()).get(), true);
+    mode.setCurrentMode(QStringLiteral("normal"), 0);
+}
+
+} // namespace
 
 class TestCursorBlink : public QObject {
     Q_OBJECT
@@ -120,6 +141,29 @@ private slots:
         QVERIFY(!s.isOn(350));
         s.setBlinkParams(100, 200, 100);
         QVERIFY(!s.isOn(350));
+    }
+
+    void blinkerRunsOnlyWhileActiveWithMode() {
+        ModeInfo mode;
+        setBlink(mode, 1, 20, 20);
+        CursorBlink blink;
+        QSignalSpy toggles(&blink, &CursorBlink::shownChanged);
+        blink.setMode(&mode);
+        QCOMPARE(blink.mode(), &mode);
+        QTest::qWait(100);
+        QVERIFY(blink.shown());
+        QCOMPARE(toggles.count(), 0);
+
+        blink.setActive(true);
+        QVERIFY(blink.active());
+        QTRY_VERIFY(toggles.count() >= 2);
+
+        blink.setMode(nullptr);
+        QVERIFY(!blink.mode());
+        QVERIFY(blink.shown());
+        toggles.clear();
+        QTest::qWait(100);
+        QCOMPARE(toggles.count(), 0);
     }
 };
 
