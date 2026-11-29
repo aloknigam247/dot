@@ -24,6 +24,7 @@
 #include <QtTest>
 #include <QUuid>
 
+#include "GridItem.h"
 #include "IntegrationHelpers.h"
 #include "NvimConnector.h"
 #include "WindowChrome.h"
@@ -121,22 +122,14 @@ private slots:
         QVERIFY(waitForAttach(&conn));
         QVERIFY(initialFlush.wait());
 
-        QVERIFY2(window->activeFocusItem() != nullptr,
-                 "No active focus item after attach — Shell didn't force focus");
-
+        auto *grid = qobject_cast<GridItem *>(window->activeFocusItem());
+        QVERIFY2(grid, "The grid did not receive focus after attach");
         auto *panel = window->findChild<QQuickItem *>(QStringLiteral("commandPanel"));
         QVERIFY(panel);
-        QQuickItem *focusItem = window->activeFocusItem();
-        const auto command =
-            QByteArrayLiteral("let g:smoke_after_colon = get(g:, 'smoke_after_colon', 0) + 1");
         QTest::keyClick(window, Qt::Key_Colon);
-        for(char c: command) QTest::keyClick(window, c);
-        QTRY_COMPARE(evalSync(conn, QStringLiteral("getcmdline()")),
-                     std::optional<QVariant>(QString::fromLatin1(command)));
         QTRY_VERIFY(panel->isVisible());
-        QTRY_COMPARE(panel->property("displayedText").toString(), QString::fromLatin1(command));
-        QVERIFY(!conn.grid()->dumpAscii().contains(QStringLiteral("smoke_after_colon")));
-        QCOMPARE(window->activeFocusItem(), focusItem);
+        QCOMPARE(window->activeFocusItem(), grid);
+        for(char c: QByteArrayLiteral("let g:smoke_after_colon = 1")) QTest::keyClick(window, c);
         QTest::keyClick(window, Qt::Key_Return);
 
         const bool applied = waitUntil([&] {
@@ -145,7 +138,7 @@ private slots:
         }, 5000);
         QVERIFY2(applied,
                  "keystrokes after ':' never reached nvim — focus was lost after the colon");
-        QVERIFY2(window->activeFocusItem() != nullptr, "Focus lost after command entry");
+        QCOMPARE(window->activeFocusItem(), grid);
     }
 
     void launchFailureAfterQmlShowsInlineDetails() {

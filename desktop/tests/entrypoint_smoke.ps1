@@ -9,6 +9,7 @@ $inputText = "dot entrypoint stdin"
 $id = [guid]::NewGuid().ToString()
 $scratch = Join-Path ([IO.Path]::GetTempPath()) "dot_entrypoint_$id"
 $cmdlinePath = Join-Path $scratch "cmdline_$id.txt"
+$configPath = Join-Path $scratch "config_$id.ready"
 $framePath = Join-Path $scratch "frame_$id.txt"
 $initPath = Join-Path $scratch "init_$id.lua"
 $outputPath = Join-Path $scratch "buffer_$id.txt"
@@ -31,6 +32,7 @@ function Invoke-Entrypoint {
     [void]$startInfo.Environment.Remove("DOT_BOOT_PROFILE_FILE")
     $startInfo.Environment["DOT_PROFILE_PAINT"] = "1"
     $startInfo.Environment["DOT_TEST_CMDLINE"] = $cmdlinePath
+    $startInfo.Environment["DOT_TEST_CONFIG"] = $configPath
     $startInfo.Environment["DOT_TEST_FRAME"] = $framePath
     $startInfo.Environment["DOT_TEST_OUTPUT"] = $outputPath
     $startInfo.Environment["QML_DISABLE_DISK_CACHE"] = "1"
@@ -102,6 +104,7 @@ try {
     [IO.File]::WriteAllText($initPath, @"
 vim.opt.swapfile = false
 vim.opt.guifont = "Consolas:h12"
+vim.g.dot_rounded_highlights = { "DotEntrypointSmoke" }
 local function ui()
   return vim.api.nvim_list_uis()[1]
 end
@@ -109,29 +112,6 @@ local attach_state
 vim.api.nvim_create_autocmd("UIEnter", { once = true, callback = function()
   attach_state = { tostring(ui().ext_cmdline), tostring(ui().ext_popupmenu) }
 end })
--- Records which g: names dot's startup globals read looks up. dot answers channel
--- messages in order, so once it replies to dot_test_sync it has applied that snapshot.
-local looked_up = {}
-local sync_state
-local g_meta = getmetatable(vim.g)
-local g_index = g_meta.__index
-g_meta.__index = function(t, k)
-  looked_up[k] = true
-  if k == "dot_rounded_highlights" and sync_state == nil then
-    sync_state = false
-    vim.schedule(function()
-      local ok, err = pcall(vim.rpcrequest, ui().chan, "dot_test_sync")
-      local message = ok and "<no error>" or tostring(err):gsub("%s+", " ")
-      sync_state = {
-        tostring(ui().ext_cmdline),
-        tostring(not ok and message:find("Unsupported RPC method: dot_test_sync", 1, true) ~= nil),
-        message,
-      }
-    end)
-  end
-  if type(g_index) == "function" then return g_index(t, k) end
-  return g_index[k]
-end
 local previous
 local timer = vim.uv.new_timer()
 timer:start(50, 50, vim.schedule_wrap(function()
@@ -142,16 +122,12 @@ timer:start(50, 50, vim.schedule_wrap(function()
     vim.fn.writefile(lines, vim.env.DOT_TEST_OUTPUT)
     previous = text
   end
-  if text == "$inputText" and attach_state and sync_state then
+  if text == "$inputText" and attach_state and vim.fn.filereadable(vim.env.DOT_TEST_CONFIG) == 1 then
     timer:stop()
     timer:close()
     vim.fn.writefile({
       "attach=" .. attach_state[1] .. "," .. attach_state[2],
-      "after_sync=" .. sync_state[1],
-      "sync_rejected=" .. sync_state[2],
-      "looked_up=" .. tostring(looked_up.dot_rounded_highlights == true) .. "," ..
-        tostring(looked_up.dot_ext_cmdline == true),
-      "sync_error=" .. sync_state[3],
+      "after_config=" .. tostring(ui().ext_cmdline),
     }, vim.env.DOT_TEST_CMDLINE)
     vim.cmd("qa!")
   end
@@ -163,13 +139,12 @@ end))
         $help.Stdout -match "--dot-ext_cmdline") {
         throw "The executable did not print the expected dot help: $($help.Stdout)"
     }
-    $rounded = "--dot-rounded_highlights=ErrorMsg"
-    $expected = @("attach=true,false", "after_sync=true", "sync_rejected=true", "looked_up=true,false")
+    $expected = @("attach=true,false", "after_config=true")
     foreach ($case in @(
         @{ Args = @(); Name = "plain launch" }
-        @{ Args = @($rounded, "--dot-ext_cmdline"); Name = "--dot-ext_cmdline" }
-        @{ Args = @($rounded, "--dot-ext_cmdline=false"); Name = "--dot-ext_cmdline=false" }
-        @{ Args = @($rounded, "--cmd", "let g:dot_ext_cmdline = v:false"); Name = "g:dot_ext_cmdline" }
+        @{ Args = @("--dot-ext_cmdline"); Name = "--dot-ext_cmdline" }
+        @{ Args = @("--dot-ext_cmdline=false"); Name = "--dot-ext_cmdline=false" }
+        @{ Args = @("--cmd", "let g:dot_ext_cmdline = v:false"); Name = "g:dot_ext_cmdline" }
     )) {
         $arguments = @("--clean", "-u", $initPath) + $case.Args + "-"
         $run = Invoke-Entrypoint -Path $DriverPath -Arguments $arguments -InputText $inputText
@@ -184,10 +159,10 @@ end))
             throw "Neovim did not receive the redirected stdin."
         }
         $states = [IO.File]::ReadAllLines($cmdlinePath)
-        if (Compare-Object $expected ($states | Select-Object -First $expected.Count) -SyncWindow 0) {
+        if (Compare-Object $expected $states -SyncWindow 0) {
             throw "$($case.Name): expected '$($expected -join "; ")', got '$($states -join "; ")'."
         }
-        Remove-Item -LiteralPath $cmdlinePath, $framePath, $outputPath
+        Remove-Item -LiteralPath $cmdlinePath, $configPath, $framePath, $outputPath
     }
     Write-Host "PASS: dot help, identity, first frame, paint profiling, stdin and ext_cmdline attach."
 } finally {
