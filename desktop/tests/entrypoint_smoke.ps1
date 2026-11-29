@@ -102,13 +102,36 @@ try {
     [IO.File]::WriteAllText($initPath, @"
 vim.opt.swapfile = false
 vim.opt.guifont = "Consolas:h12"
-local function ext_cmdline()
-  return vim.api.nvim_list_uis()[1].ext_cmdline
+local function ui()
+  return vim.api.nvim_list_uis()[1]
 end
-local at_attach
+local attach_state
 vim.api.nvim_create_autocmd("UIEnter", { once = true, callback = function()
-  at_attach = ext_cmdline()
+  attach_state = { tostring(ui().ext_cmdline), tostring(ui().ext_popupmenu) }
 end })
+-- Records which g: names dot's startup globals read looks up. dot answers channel
+-- messages in order, so once it replies to dot_test_sync it has applied that snapshot.
+local looked_up = {}
+local sync_state
+local g_meta = getmetatable(vim.g)
+local g_index = g_meta.__index
+g_meta.__index = function(t, k)
+  looked_up[k] = true
+  if k == "dot_rounded_highlights" and sync_state == nil then
+    sync_state = false
+    vim.schedule(function()
+      local ok, err = pcall(vim.rpcrequest, ui().chan, "dot_test_sync")
+      local message = ok and "<no error>" or tostring(err):gsub("%s+", " ")
+      sync_state = {
+        tostring(ui().ext_cmdline),
+        tostring(not ok and message:find("Unsupported RPC method: dot_test_sync", 1, true) ~= nil),
+        message,
+      }
+    end)
+  end
+  if type(g_index) == "function" then return g_index(t, k) end
+  return g_index[k]
+end
 local previous
 local timer = vim.uv.new_timer()
 timer:start(50, 50, vim.schedule_wrap(function()
@@ -119,25 +142,36 @@ timer:start(50, 50, vim.schedule_wrap(function()
     vim.fn.writefile(lines, vim.env.DOT_TEST_OUTPUT)
     previous = text
   end
-  if text == "$inputText" then
+  if text == "$inputText" and attach_state and sync_state then
     timer:stop()
     timer:close()
-    vim.wait(5000, ext_cmdline)
-    vim.fn.writefile({ tostring(at_attach), tostring(ext_cmdline()) }, vim.env.DOT_TEST_CMDLINE)
+    vim.fn.writefile({
+      "attach=" .. attach_state[1] .. "," .. attach_state[2],
+      "after_sync=" .. sync_state[1],
+      "sync_rejected=" .. sync_state[2],
+      "looked_up=" .. tostring(looked_up.dot_rounded_highlights == true) .. "," ..
+        tostring(looked_up.dot_ext_cmdline == true),
+      "sync_error=" .. sync_state[3],
+    }, vim.env.DOT_TEST_CMDLINE)
     vim.cmd("qa!")
   end
 end))
 "@.Replace("`r`n", "`n"))
 
     $help = Invoke-Entrypoint -Path $ExePath -Arguments @("--help")
-    if ($help.Stdout -notmatch "^Usage: dot " -or $help.Stdout -notmatch "--dot-rounded_highlights") {
+    if ($help.Stdout -notmatch "^Usage: dot " -or $help.Stdout -notmatch "--dot-rounded_highlights" -or
+        $help.Stdout -match "--dot-ext_cmdline") {
         throw "The executable did not print the expected dot help: $($help.Stdout)"
     }
+    $rounded = "--dot-rounded_highlights=ErrorMsg"
+    $expected = @("attach=true,false", "after_sync=true", "sync_rejected=true", "looked_up=true,false")
     foreach ($case in @(
-        @{ Args = @("--dot-ext_cmdline"); AtAttach = "true"; Name = "CLI" }
-        @{ Args = @("--cmd", "let g:dot_ext_cmdline = v:true"); AtAttach = "false"; Name = "g:dot_ext_cmdline" }
+        @{ Args = @(); Name = "plain launch" }
+        @{ Args = @($rounded, "--dot-ext_cmdline"); Name = "--dot-ext_cmdline" }
+        @{ Args = @($rounded, "--dot-ext_cmdline=false"); Name = "--dot-ext_cmdline=false" }
+        @{ Args = @($rounded, "--cmd", "let g:dot_ext_cmdline = v:false"); Name = "g:dot_ext_cmdline" }
     )) {
-        $arguments = @("--clean", "-u", $initPath, "--dot-rounded_highlights=ErrorMsg") + $case.Args + "-"
+        $arguments = @("--clean", "-u", $initPath) + $case.Args + "-"
         $run = Invoke-Entrypoint -Path $DriverPath -Arguments $arguments -InputText $inputText
         if ($run.Stdout -notmatch "(?m)^application=dot\r?$" -or
             $run.Stdout -notmatch "(?m)^organization=dot\r?$") {
@@ -149,13 +183,13 @@ end))
         if ([IO.File]::ReadAllText($outputPath).TrimEnd() -ne $inputText) {
             throw "Neovim did not receive the redirected stdin."
         }
-        $states = [IO.File]::ReadAllLines($cmdlinePath) -join ","
-        if ($states -ne "$($case.AtAttach),true") {
-            throw "$($case.Name): ext_cmdline (attach,startup): expected '$($case.AtAttach),true', got '$states'."
+        $states = [IO.File]::ReadAllLines($cmdlinePath)
+        if (Compare-Object $expected ($states | Select-Object -First $expected.Count) -SyncWindow 0) {
+            throw "$($case.Name): expected '$($expected -join "; ")', got '$($states -join "; ")'."
         }
         Remove-Item -LiteralPath $cmdlinePath, $framePath, $outputPath
     }
-    Write-Host "PASS: dot help, identity, first frame, paint profiling, stdin and ext_cmdline config."
+    Write-Host "PASS: dot help, identity, first frame, paint profiling, stdin and ext_cmdline attach."
 } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force
 }

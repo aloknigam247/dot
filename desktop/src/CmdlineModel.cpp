@@ -299,8 +299,8 @@ std::expected<void, QString> CmdlineModel::show(int level, const CmdlineSession 
     next.cursorTextOffset = *cursor;
     next.firstCharacter = session.firstCharacter;
     next.highlightId = session.highlightId;
-    // A prompted line's indent is the prompt's width from a grid-drawn cmdline, which ext_cmdline
-    // reports when it is enabled after the prompt opened; the panel already draws the prompt.
+    // A prompted line's indent is the prompt's width from a grid-drawn cmdline, which Neovim
+    // replays when a UI attaches after the prompt opened; the panel already draws the prompt.
     next.indent = session.prompt.isEmpty() ? session.indent : 0;
     next.level = level;
     next.prompt = session.prompt;

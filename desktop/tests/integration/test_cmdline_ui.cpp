@@ -75,7 +75,6 @@ private slots:
 
     void init() {
         h = std::make_unique<CommandPanelHarness>();
-        h->conn.setExtCmdline(true);
         FlushLatch initialFlush(&h->conn);
         QVERIFY(startTestNvim(h->conn));
         h->engine.rootContext()->setContextProperty(QStringLiteral("$connector"), &h->conn);
@@ -275,6 +274,7 @@ private slots:
         QTRY_COMPARE(h->text(),
                      QStringLiteral("let g:dot_panel_count = get(g:, 'dot_panel_count', 0) + 1"));
         QVERIFY(h->panel->isVisible() && !h->cursor->isVisible());
+        QVERIFY(!h->conn.grid()->dumpAscii().contains(QStringLiteral("dot_panel_count")));
         QCOMPARE(h->window->activeFocusItem(), h->grid);
         QCOMPARE(h->panel->property("kindMark").toString(), QStringLiteral(":"));
         QCOMPARE(h->panel->property("caretShape").toString(), QStringLiteral("block"));

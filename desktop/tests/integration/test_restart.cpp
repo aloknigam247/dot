@@ -15,11 +15,10 @@ private slots:
         QVERIFY(waitForAttach(&conn));
         QVERIFY(initialFlush.wait());
 
-        // Without the ext_cmdline option, attaches leave the command line on the grid.
         const auto initialExtCmdline =
             evalSync(conn, QStringLiteral("get(nvim_list_uis()[0], 'ext_cmdline', v:false)"));
         QVERIFY(initialExtCmdline);
-        QCOMPARE(initialExtCmdline->toBool(), false);
+        QCOMPARE(initialExtCmdline->toBool(), true);
 
         // The `restart` UI event landed with nvim API level 14. On older servers
         // :restart just quits, so there is nothing to exercise.
@@ -67,7 +66,8 @@ private slots:
         QVERIFY(exists);
         QCOMPARE(exists->toInt(), 0);
 
-        // Re-attach reused the single-source-of-truth options: ext_hlstate on.
+        // Re-attach reused the single-source-of-truth options: ext_cmdline and ext_hlstate on,
+        // ext_popupmenu off.
         // Query it as a scalar — the test's getVar round-trip can't represent
         // the nvim_list_uis() dicts.
         const auto extHl =
@@ -77,7 +77,11 @@ private slots:
         const auto extCmdline =
             evalSync(conn, QStringLiteral("get(nvim_list_uis()[0], 'ext_cmdline', v:false)"), 5000);
         QVERIFY(extCmdline);
-        QCOMPARE(extCmdline->toBool(), false);
+        QCOMPARE(extCmdline->toBool(), true);
+        const auto extPopupmenu = evalSync(
+            conn, QStringLiteral("get(nvim_list_uis()[0], 'ext_popupmenu', v:false)"), 5000);
+        QVERIFY(extPopupmenu);
+        QCOMPARE(extPopupmenu->toBool(), false);
 
         // The connection stayed up across the handoff and is attached again.
         QCOMPARE(disconnectedSpy.count(), 0);

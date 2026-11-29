@@ -126,18 +126,22 @@ private slots:
 
         auto *panel = window->findChild<QQuickItem *>(QStringLiteral("commandPanel"));
         QVERIFY(panel);
-        const auto command = QByteArrayLiteral("let g:smoke_after_colon = 7");
+        QQuickItem *focusItem = window->activeFocusItem();
+        const auto command =
+            QByteArrayLiteral("let g:smoke_after_colon = get(g:, 'smoke_after_colon', 0) + 1");
         QTest::keyClick(window, Qt::Key_Colon);
         for(char c: command) QTest::keyClick(window, c);
         QTRY_COMPARE(evalSync(conn, QStringLiteral("getcmdline()")),
                      std::optional<QVariant>(QString::fromLatin1(command)));
-        QCOMPARE(conn.cmdline()->activeLevel(), 0);
-        QVERIFY(!panel->isVisible());
+        QTRY_VERIFY(panel->isVisible());
+        QTRY_COMPARE(panel->property("displayedText").toString(), QString::fromLatin1(command));
+        QVERIFY(!conn.grid()->dumpAscii().contains(QStringLiteral("smoke_after_colon")));
+        QCOMPARE(window->activeFocusItem(), focusItem);
         QTest::keyClick(window, Qt::Key_Return);
 
         const bool applied = waitUntil([&] {
             const auto v = evalSync(conn, QStringLiteral("get(g:, 'smoke_after_colon', 0)"), 500);
-            return v && v->toInt() == 7;
+            return v && v->toInt() == 1;
         }, 5000);
         QVERIFY2(applied,
                  "keystrokes after ':' never reached nvim — focus was lost after the colon");
