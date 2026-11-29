@@ -2,6 +2,8 @@
 
 ## Index
 
+- [Chat architecture](chat/architecture.md): chat components, request correlation, and connection lifecycle.
+- [Chat usage](chat/usage.md): sending prompts, transcript rows, draft behavior, and failures.
 - [Design language](design/DESIGN.md): shared Surfaces rules, metrics, profiles, palette, and change control.
 - [Implementation target](design/implementation.md): approved dot composition and native color bindings.
 - [Reference images](design/images): visual specifications linked from the design documents.

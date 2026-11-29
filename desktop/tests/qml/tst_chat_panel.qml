@@ -65,6 +65,27 @@ TestCase {
         $connector.onOptionSet("linespace", 0)
     }
 
+    // The newest row's text is shown and lies wholly inside the transcript viewport.
+    function newestVisible(list) {
+        const newest = list.model.textAt(list.count - 1)
+        for (const block of list.contentItem.children) {
+            const message = findChild(block, "chatMessage")
+            if (message === null || message.text !== newest || !message.visible)
+                continue
+            const rect = message.mapToItem(list, 0, 0, message.width, message.height)
+            return rect.width > 0 && rect.y >= 0 && rect.y + rect.height <= list.height
+        }
+        return false
+    }
+
+    // Long unspaced JSON, like the CLI's raw SDK items, so rows wrap to many lines.
+    function rawRow(size, seed) {
+        let text = ""
+        for (let i = 0; text.length < size; ++i)
+            text += `{"k${seed}":"v${i}x${i * 7919}"},`
+        return text.slice(0, size)
+    }
+
     function test_hidden_by_default() {
         var p = make()
         verify(!p.visible)
@@ -262,5 +283,115 @@ TestCase {
         ui.window.close()
         ui.window.destroy()
         wait(0)
+    }
+
+    function test_system_bubble_uses_message_palette() {
+        const p = make()
+        p.open()
+        p.model.appendBlock("system", "raw SDK item")
+        tryVerify(function() { return findChild(p, "chatMessage") !== null })
+        const message = findChild(p, "chatMessage")
+        verify(Qt.colorEqual(message.parent.color, p.colors.resting))
+        verify(Qt.colorEqual(message.color, p.colors.primaryText))
+    }
+
+    function test_transcript_follows_newest_data() {
+        return ["flicking", "hidden", "open", "resized", "resized_scrolled_away", "scrolled_away", "wheel"]
+            .map(tag => ({ tag: tag }))
+    }
+
+    function test_transcript_follows_newest(data) {
+        const ui = makeMain()
+        const list = findChild(ui.panel, "chatTranscript")
+        verify(list !== null)
+        const model = ui.panel.model
+        if (data.tag !== "hidden") {
+            ui.toggle.activate()
+            tryVerify(function() { return ui.input.activeFocus })
+        }
+        // Run follow-ups queued while the window was built, so only the steps below move the view.
+        wait(0)
+        // Uniform rows have exact heights, so only the resize or the user's scroll moves the view.
+        const uniform = ["flicking", "resized", "resized_scrolled_away", "scrolled_away", "wheel"]
+            .includes(data.tag)
+        for (let i = 0; i < (uniform ? 40 : 10); ++i)
+            model.appendBlock("system", uniform ? "row " + i : rawRow(i === 3 ? 50000 : 4000, i))
+        model.appendBlock("system", "newest")
+        if (data.tag === "hidden") {
+            verify(!newestVisible(list))
+            ui.toggle.activate()
+            tryVerify(function() { return ui.input.activeFocus })
+        }
+        tryVerify(function() { return newestVisible(list) })
+        if (data.tag === "flicking") {
+            // A slow flick is still moving when the next row arrives.
+            list.flickDeceleration = 150
+            list.flick(0, 300)
+            tryVerify(function() { return list.moving })
+            model.appendBlock("system", "unread")
+            tryVerify(function() { return !list.moving }, 10000)
+            verify(!list.atYEnd)
+            verify(!newestVisible(list))
+            const contentY = list.contentY
+            model.appendBlock("system", "later")
+            wait(200)
+            compare(list.contentY, contentY)
+        } else if (data.tag === "resized") {
+            const contentHeight = list.contentHeight
+            const height = list.height
+            ui.panel.height -= 200
+            compare(list.height, height - 200)
+            tryVerify(function() { return newestVisible(list) })
+            compare(list.contentHeight, contentHeight)
+        } else if (data.tag === "resized_scrolled_away") {
+            list.flickDeceleration = 200000
+            list.maximumFlickVelocity = 200000
+            list.flick(0, 200000)
+            tryVerify(function() { return !list.moving })
+            verify(!newestVisible(list))
+            const contentY = list.contentY
+            const height = list.height
+            ui.panel.height -= 200
+            compare(list.height, height - 200)
+            wait(0)
+            compare(list.contentY, contentY)
+            verify(!newestVisible(list))
+        } else if (data.tag === "scrolled_away") {
+            // Let one flick reach either end of the transcript.
+            list.flickDeceleration = 200000
+            list.maximumFlickVelocity = 200000
+            list.flick(0, 200000)
+            tryVerify(function() { return !list.moving })
+            verify(!newestVisible(list))
+            const contentY = list.contentY
+            model.appendBlock("system", "unread")
+            wait(200)
+            compare(list.contentY, contentY)
+            verify(!newestVisible(list))
+            list.flick(0, -200000)
+            tryVerify(function() { return !list.moving && list.atYEnd })
+            model.appendBlock("system", "caught up")
+            tryVerify(function() { return newestVisible(list) })
+        } else if (data.tag === "wheel") {
+            const x = list.width / 2
+            const y = list.height / 2
+            for (let i = 0; i < 20 && newestVisible(list); ++i) {
+                mouseWheel(list, x, y, 0, 120)
+                tryVerify(function() { return !list.moving }, 10000)
+            }
+            verify(!newestVisible(list))
+            const contentY = list.contentY
+            model.appendBlock("system", "unread")
+            wait(200)
+            compare(list.contentY, contentY)
+            verify(!newestVisible(list))
+            for (let i = 0; i < 40 && !list.atYEnd; ++i) {
+                mouseWheel(list, x, y, 0, -120)
+                tryVerify(function() { return !list.moving }, 10000)
+            }
+            verify(list.atYEnd)
+            model.appendBlock("system", "caught up")
+            tryVerify(function() { return newestVisible(list) })
+        }
     }
 }

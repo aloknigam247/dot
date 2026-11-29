@@ -6,6 +6,8 @@ Public headers live in `..\include`; CMake generates `Version.h` in the build tr
 [CMakeLists.txt](../CMakeLists.txt) pairs headers with implementations in `DOT_LIB_SOURCES`.
 Add source/header pairs there, not to a separate handwritten inventory.
 
+- **Chat:** [ChatBackend.cpp](ChatBackend.cpp) and [BridgeProtocol.cpp](BridgeProtocol.cpp); follow the
+  [chat architecture](../../docs/chat/architecture.md).
 - **CLI and startup:** [ArgvParser.cpp](ArgvParser.cpp), [main.cpp](main.cpp), and
   [ArgvParser.h](../include/ArgvParser.h).
 - **Configuration:** [Config.cpp](Config.cpp), [ConfigCliReader.cpp](ConfigCliReader.cpp), and

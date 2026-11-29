@@ -2,8 +2,9 @@ import QtQuick
 import Dot 1.0
 
 // Dockable chat panel. Long-lived item (never a Repeater delegate) so its
-// focus, the ChatModel instance, and per-delegate state survive nvim window
-// churn. Owns one ChatModel (creatable QML_ELEMENT). Focus-handoff protocol:
+// focus, the ChatModel and ChatBackend instances, and per-delegate state
+// survive nvim window churn. Owns one ChatModel and one ChatBackend (creatable
+// QML_ELEMENTs). Focus-handoff protocol:
 // open() takes focus for the input; requestClose() emits closed() so the host
 // (Main.qml) can hand focus back to the long-lived baseGrid — otherwise
 // keystrokes would stop reaching nvim.
@@ -38,9 +39,32 @@ Rectangle {
         closed()
     }
 
-    function sendInput(text) {}
+    function sendInput(text) {
+        if (!chatBackend.send(text))
+            return
+        pending.active = true
+        pending.edited = input.inputMethodComposing || input.preeditText.length > 0
+    }
 
     ChatModel { id: chatModel }
+
+    ChatBackend {
+        id: chatBackend
+        model: chatModel
+
+        onSendAccepted: {
+            pending.active = false
+            if (!pending.edited)
+                input.clear()
+        }
+        onSendFailed: pending.active = false
+    }
+
+    QtObject {
+        id: pending
+        property bool active: false
+        property bool edited: false
+    }
 
     Column {
         anchors.fill: parent
@@ -48,6 +72,7 @@ Rectangle {
 
         ListView {
             id: list
+            objectName: "chatTranscript"
             width: parent.width
             height: Math.max(0, parent.height - inputRow.height)
             model: chatModel
@@ -55,8 +80,17 @@ Rectangle {
             spacing: 6
             topMargin: 6
             bottomMargin: 6
-            // Keep the newest message in view as it streams in.
-            onCountChanged: positionViewAtEnd()
+            // Follow the newest message until the user scrolls away from the end. Delegate
+            // heights settle after rows arrive and after width or font changes, so follow on
+            // layout changes rather than on count changes.
+            property bool following: true
+            function follow() {
+                if (following && !moving)
+                    positionViewAtEnd()
+            }
+            onContentHeightChanged: Qt.callLater(follow)
+            onHeightChanged: Qt.callLater(follow)
+            onMovementEnded: following = atYEnd
 
             delegate: Item {
                 id: block
@@ -74,7 +108,7 @@ Rectangle {
                     height: msg.implicitHeight + 12
                     radius: 6
                     color: block.author === "user" ? "#0e4429"
-                         : block.author === "system" ? "#1f2d3d"
+                         : block.author === "system" ? panel.colors.resting
                          : "#333333"
 
                     Text {
@@ -118,9 +152,18 @@ Rectangle {
                 font: panel.metrics.textFont
                 Accessible.name: qsTr("Chat input")
 
-                onAccepted: {
-                    panel.sendInput(text)
-                    clear()
+                onAccepted: panel.sendInput(text)
+                onInputMethodComposingChanged: {
+                    if (pending.active && inputMethodComposing)
+                        pending.edited = true
+                }
+                onPreeditTextChanged: {
+                    if (pending.active && preeditText.length > 0)
+                        pending.edited = true
+                }
+                onTextChanged: {
+                    if (pending.active)
+                        pending.edited = true
                 }
                 // Escape hands focus back to the grid via requestClose().
                 Keys.onEscapePressed: panel.requestClose()

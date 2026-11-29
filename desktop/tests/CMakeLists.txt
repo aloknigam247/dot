@@ -1,5 +1,8 @@
 find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
 
+qt_add_executable(fake_copilot_bridge support/fake_copilot_bridge.cpp)
+target_link_libraries(fake_copilot_bridge PRIVATE Qt6::Core dot_warnings)
+
 set(DOT_TEST_DLL_PATH       "${CMAKE_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}/debug/bin")
 set(DOT_TEST_QPA_PLUGIN_DIR "${CMAKE_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}/debug/Qt6/plugins/platforms")
 set(DOT_TEST_QML_IMPORT_DIR "${CMAKE_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}/debug/Qt6/qml")
@@ -37,6 +40,7 @@ target_compile_definitions(test_app_icon PRIVATE
 add_dependencies(test_app_icon dot)
 dot_add_test(test_argv_parser         unit/test_argv_parser.cpp)
 dot_add_test(test_cell_metrics        unit/test_cell_metrics.cpp)
+dot_add_test(test_chat_backend        unit/test_chat_backend.cpp)
 dot_add_test(test_chat_model          unit/test_chat_model.cpp)
 dot_add_test(test_cmdline_model       unit/test_cmdline_model.cpp)
 dot_add_test(test_config_cli_reader   unit/test_config_cli_reader.cpp)
@@ -174,6 +178,10 @@ target_link_libraries(test_user_smoke PRIVATE dot_libplugin Qt6::Quick)
 # Chat panel end-to-end also loads Main.qml and drives the focus chain via
 # mouse/key clicks — same QML registration link requirement.
 target_link_libraries(test_chat_panel PRIVATE dot_libplugin Qt6::Quick)
+foreach(t test_chat_backend test_chat_panel)
+    add_dependencies(${t} fake_copilot_bridge)
+    target_compile_definitions(${t} PRIVATE DOT_FAKE_BRIDGE_PATH="$<TARGET_FILE:fake_copilot_bridge>")
+endforeach()
 
 # Float-click tests also load Main.qml in a real QQuickWindow and inject mouse
 # events through Qt's hit-test, so they need the same QML registration link.
