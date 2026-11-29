@@ -78,8 +78,8 @@ private slots:
             evalSync(conn, QStringLiteral("get(nvim_list_uis()[0], 'ext_cmdline', v:false)"), 5000);
         QVERIFY(extCmdline);
         QCOMPARE(extCmdline->toBool(), true);
-        const auto extPopupmenu = evalSync(
-            conn, QStringLiteral("get(nvim_list_uis()[0], 'ext_popupmenu', v:false)"), 5000);
+        const auto extPopupmenu =
+            evalSync(conn, QStringLiteral("nvim_list_uis()[0].ext_popupmenu"), 5000);
         QVERIFY(extPopupmenu);
         QCOMPARE(extPopupmenu->toBool(), false);
 

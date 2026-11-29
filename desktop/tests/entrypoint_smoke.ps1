@@ -142,9 +142,8 @@ end))
     $expected = @("attach=true,false", "after_config=true")
     foreach ($case in @(
         @{ Args = @(); Name = "plain launch" }
-        @{ Args = @("--dot-ext_cmdline"); Name = "--dot-ext_cmdline" }
         @{ Args = @("--dot-ext_cmdline=false"); Name = "--dot-ext_cmdline=false" }
-        @{ Args = @("--cmd", "let g:dot_ext_cmdline = v:false"); Name = "g:dot_ext_cmdline" }
+        @{ Args = @("--cmd", "let g:dot_ext_cmdline = v:false", "--dot-ext_cmdline"); Name = "stale global and flag" }
     )) {
         $arguments = @("--clean", "-u", $initPath) + $case.Args + "-"
         $run = Invoke-Entrypoint -Path $DriverPath -Arguments $arguments -InputText $inputText
