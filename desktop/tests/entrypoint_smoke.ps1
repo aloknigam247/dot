@@ -9,6 +9,7 @@ $inputText = "dot entrypoint stdin"
 $id = [guid]::NewGuid().ToString()
 $scratch = Join-Path ([IO.Path]::GetTempPath()) "dot_entrypoint_$id"
 $cmdlinePath = Join-Path $scratch "cmdline_$id.txt"
+$configPath = Join-Path $scratch "config_$id.ready"
 $framePath = Join-Path $scratch "frame_$id.txt"
 $initPath = Join-Path $scratch "init_$id.lua"
 $outputPath = Join-Path $scratch "buffer_$id.txt"
@@ -31,6 +32,7 @@ function Invoke-Entrypoint {
     [void]$startInfo.Environment.Remove("DOT_BOOT_PROFILE_FILE")
     $startInfo.Environment["DOT_PROFILE_PAINT"] = "1"
     $startInfo.Environment["DOT_TEST_CMDLINE"] = $cmdlinePath
+    $startInfo.Environment["DOT_TEST_CONFIG"] = $configPath
     $startInfo.Environment["DOT_TEST_FRAME"] = $framePath
     $startInfo.Environment["DOT_TEST_OUTPUT"] = $outputPath
     $startInfo.Environment["QML_DISABLE_DISK_CACHE"] = "1"
@@ -102,12 +104,13 @@ try {
     [IO.File]::WriteAllText($initPath, @"
 vim.opt.swapfile = false
 vim.opt.guifont = "Consolas:h12"
-local function ext_cmdline()
-  return vim.api.nvim_list_uis()[1].ext_cmdline
+vim.g.dot_rounded_highlights = { "DotEntrypointSmoke" }
+local function ui()
+  return vim.api.nvim_list_uis()[1]
 end
-local at_attach
+local attach_state
 vim.api.nvim_create_autocmd("UIEnter", { once = true, callback = function()
-  at_attach = ext_cmdline()
+  attach_state = { tostring(ui().ext_cmdline), tostring(ui().ext_popupmenu) }
 end })
 local previous
 local timer = vim.uv.new_timer()
@@ -119,25 +122,30 @@ timer:start(50, 50, vim.schedule_wrap(function()
     vim.fn.writefile(lines, vim.env.DOT_TEST_OUTPUT)
     previous = text
   end
-  if text == "$inputText" then
+  if text == "$inputText" and attach_state and vim.fn.filereadable(vim.env.DOT_TEST_CONFIG) == 1 then
     timer:stop()
     timer:close()
-    vim.wait(5000, ext_cmdline)
-    vim.fn.writefile({ tostring(at_attach), tostring(ext_cmdline()) }, vim.env.DOT_TEST_CMDLINE)
+    vim.fn.writefile({
+      "attach=" .. attach_state[1] .. "," .. attach_state[2],
+      "after_config=" .. tostring(ui().ext_cmdline),
+    }, vim.env.DOT_TEST_CMDLINE)
     vim.cmd("qa!")
   end
 end))
 "@.Replace("`r`n", "`n"))
 
     $help = Invoke-Entrypoint -Path $ExePath -Arguments @("--help")
-    if ($help.Stdout -notmatch "^Usage: dot " -or $help.Stdout -notmatch "--dot-rounded_highlights") {
+    if ($help.Stdout -notmatch "^Usage: dot " -or $help.Stdout -notmatch "--dot-rounded_highlights" -or
+        $help.Stdout -match "--dot-ext_cmdline") {
         throw "The executable did not print the expected dot help: $($help.Stdout)"
     }
+    $expected = @("attach=true,false", "after_config=true")
     foreach ($case in @(
-        @{ Args = @("--dot-ext_cmdline"); AtAttach = "true"; Name = "CLI" }
-        @{ Args = @("--cmd", "let g:dot_ext_cmdline = v:true"); AtAttach = "false"; Name = "g:dot_ext_cmdline" }
+        @{ Args = @(); Name = "plain launch" }
+        @{ Args = @("--dot-ext_cmdline=false"); Name = "--dot-ext_cmdline=false" }
+        @{ Args = @("--cmd", "let g:dot_ext_cmdline = v:false", "--dot-ext_cmdline"); Name = "stale global and flag" }
     )) {
-        $arguments = @("--clean", "-u", $initPath, "--dot-rounded_highlights=ErrorMsg") + $case.Args + "-"
+        $arguments = @("--clean", "-u", $initPath) + $case.Args + "-"
         $run = Invoke-Entrypoint -Path $DriverPath -Arguments $arguments -InputText $inputText
         if ($run.Stdout -notmatch "(?m)^application=dot\r?$" -or
             $run.Stdout -notmatch "(?m)^organization=dot\r?$") {
@@ -149,13 +157,13 @@ end))
         if ([IO.File]::ReadAllText($outputPath).TrimEnd() -ne $inputText) {
             throw "Neovim did not receive the redirected stdin."
         }
-        $states = [IO.File]::ReadAllLines($cmdlinePath) -join ","
-        if ($states -ne "$($case.AtAttach),true") {
-            throw "$($case.Name): ext_cmdline (attach,startup): expected '$($case.AtAttach),true', got '$states'."
+        $states = [IO.File]::ReadAllLines($cmdlinePath)
+        if (Compare-Object $expected $states -SyncWindow 0) {
+            throw "$($case.Name): expected '$($expected -join "; ")', got '$($states -join "; ")'."
         }
-        Remove-Item -LiteralPath $cmdlinePath, $framePath, $outputPath
+        Remove-Item -LiteralPath $cmdlinePath, $configPath, $framePath, $outputPath
     }
-    Write-Host "PASS: dot help, identity, first frame, paint profiling, stdin and ext_cmdline config."
+    Write-Host "PASS: dot help, identity, first frame, paint profiling, stdin and ext_cmdline attach."
 } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force
 }

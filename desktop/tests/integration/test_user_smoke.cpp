@@ -24,6 +24,7 @@
 #include <QtTest>
 #include <QUuid>
 
+#include "GridItem.h"
 #include "IntegrationHelpers.h"
 #include "NvimConnector.h"
 #include "WindowChrome.h"
@@ -121,27 +122,23 @@ private slots:
         QVERIFY(waitForAttach(&conn));
         QVERIFY(initialFlush.wait());
 
-        QVERIFY2(window->activeFocusItem() != nullptr,
-                 "No active focus item after attach — Shell didn't force focus");
-
+        auto *grid = qobject_cast<GridItem *>(window->activeFocusItem());
+        QVERIFY2(grid, "The grid did not receive focus after attach");
         auto *panel = window->findChild<QQuickItem *>(QStringLiteral("commandPanel"));
         QVERIFY(panel);
-        const auto command = QByteArrayLiteral("let g:smoke_after_colon = 7");
         QTest::keyClick(window, Qt::Key_Colon);
-        for(char c: command) QTest::keyClick(window, c);
-        QTRY_COMPARE(evalSync(conn, QStringLiteral("getcmdline()")),
-                     std::optional<QVariant>(QString::fromLatin1(command)));
-        QCOMPARE(conn.cmdline()->activeLevel(), 0);
-        QVERIFY(!panel->isVisible());
+        QTRY_VERIFY(panel->isVisible());
+        QCOMPARE(window->activeFocusItem(), grid);
+        for(char c: QByteArrayLiteral("let g:smoke_after_colon = 1")) QTest::keyClick(window, c);
         QTest::keyClick(window, Qt::Key_Return);
 
         const bool applied = waitUntil([&] {
             const auto v = evalSync(conn, QStringLiteral("get(g:, 'smoke_after_colon', 0)"), 500);
-            return v && v->toInt() == 7;
+            return v && v->toInt() == 1;
         }, 5000);
         QVERIFY2(applied,
                  "keystrokes after ':' never reached nvim — focus was lost after the colon");
-        QVERIFY2(window->activeFocusItem() != nullptr, "Focus lost after command entry");
+        QCOMPARE(window->activeFocusItem(), grid);
     }
 
     void launchFailureAfterQmlShowsInlineDetails() {
