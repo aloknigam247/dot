@@ -150,13 +150,12 @@ private slots:
         QVERIFY(fixture.prepare(backend, { bridgeCommand("line", ready), bridgeCommand("flush"),
                                            bridgeCommand("read") }));
         QSignalSpy acceptedSpy(&backend, &ChatBackend::sendAccepted);
-        QSignalSpy failedSpy(&backend, &ChatBackend::sendFailed);
         QVERIFY(!backend.send({}));
         QTest::qWait(30);
         QVERIFY(fixture.entries(QStringLiteral("pid")).isEmpty());
         QVERIFY(backend.findChildren<QProcess *>().isEmpty());
         QCOMPARE(acceptedSpy.count(), 0);
-        QCOMPARE(failedSpy.count(), 0);
+        QCOMPARE(model.count(), 0);
         QVERIFY(backend.send(QStringLiteral("hello")));
         QTRY_COMPARE(fixture.entries(QStringLiteral("request")).size(), 1);
         QCOMPARE(fixture.entries(QStringLiteral("cwd")).first().toString(), QDir::currentPath());
@@ -219,10 +218,8 @@ private slots:
         }
         QVERIFY(fixture.prepare(backend, script));
         QSignalSpy acceptedSpy(&backend, &ChatBackend::sendAccepted);
-        QSignalSpy failedSpy(&backend, &ChatBackend::sendFailed);
         QVERIFY(backend.send(prompt));
         QCOMPARE(acceptedSpy.count(), 0);
-        QCOMPARE(failedSpy.count(), 0);
         QTRY_COMPARE(fixture.entries(QStringLiteral("pid")).size(), 1);
         QTest::qWait(50);
         QCOMPARE(model.count(), 0);
@@ -231,17 +228,15 @@ private slots:
         QCOMPARE(fixture.entries(QStringLiteral("available")).first().toInt(), 0);
         if(compatible) {
             QTRY_COMPARE(acceptedSpy.count(), 1);
-            QCOMPARE(failedSpy.count(), 0);
             const auto requests = fixture.entries(QStringLiteral("request"));
             QCOMPARE(requests.size(), 1);
             QCOMPARE(requests.first().toObject().value(QStringLiteral("prompt")).toString(),
                      prompt);
             verifyRows(model, { line, resolved(accepted, fixture.requestId()) });
         } else {
-            QTRY_COMPARE(failedSpy.count(), 1);
+            QTRY_COMPARE(model.count(), 2);
             QTRY_COMPARE(fixture.entries(QStringLiteral("eof_bytes")).size(), 1);
             QCOMPARE(fixture.entries(QStringLiteral("eof_bytes")).first().toInt(), 0);
-            QCOMPARE(model.count(), 2);
             QCOMPARE(model.textAt(0), line);
             QCOMPARE(model.textAt(1),
                      QStringLiteral("dot: Unsupported or missing bridge protocol version."));
@@ -279,7 +274,6 @@ private slots:
                                              bridgeCommand("flush"),
                                          }));
         QSignalSpy acceptedSpy(&backend, &ChatBackend::sendAccepted);
-        QSignalSpy failedSpy(&backend, &ChatBackend::sendFailed);
         QVERIFY(backend.send(QStringLiteral("hello")));
         QTRY_COMPARE(fixture.entries(QStringLiteral("request")).size(), 1);
         const auto id = fixture.requestId();
@@ -308,7 +302,6 @@ private slots:
         expected.append(
             QString(secondAcceptance).replace(QStringLiteral("{request_id_2}"), secondId));
         verifyRows(model, expected);
-        QCOMPARE(failedSpy.count(), 0);
         QCOMPARE(fixture.entries(QStringLiteral("pid")).size(), 1);
         QCOMPARE(fixture.entries(QStringLiteral("request")).size(), 2);
     }
@@ -323,16 +316,14 @@ private slots:
         QVERIFY(fixture.prepare(
             backend, { bridgeCommand("line", error), bridgeCommand("flush"), fixture.gate() }));
         backend.setReadyTimeoutMs(20000);
-        QSignalSpy failedSpy(&backend, &ChatBackend::sendFailed);
         QVERIFY(backend.send(QStringLiteral("hello")));
-        QTRY_COMPARE(failedSpy.count(), 1);
-        QCOMPARE(model.count(), 2);
+        QTRY_COMPARE(model.count(), 2);
         QCOMPARE(model.textAt(0), error);
         QCOMPARE(model.textAt(1), QStringLiteral("dot: Bridge startup failed."));
         QCOMPARE(backend.findChild<QProcess *>()->state(), QProcess::Running);
         QVERIFY(fixture.release());
         QTRY_COMPARE(backend.findChild<QProcess *>()->state(), QProcess::NotRunning);
-        QCOMPARE(failedSpy.count(), 1);
+        QCOMPARE(model.count(), 2);
         QVERIFY(fixture.entries(QStringLiteral("request")).isEmpty());
     }
 
@@ -352,6 +343,14 @@ private slots:
             QStringLiteral("dot: Bridge reply does not match the pending request or active turn.");
         const auto outOfSequence = QStringLiteral("dot: Bridge record arrived out of sequence.");
         const auto truncated = QStringLiteral("{\"type\":\"it");
+        // A fresh backend's first request ID is "1", so these replies correlate except by state.
+        const auto earlyReply = [&](const QString &text) {
+            return PendingFailure{ .script = { line(text), flush },
+                                   .last = exactly(mismatch),
+                                   .previous = text,
+                                   .requests = 0,
+                                   .eofBytes = { 0 } };
+        };
         const auto reply = [&](const QString &text, const QString &diagnostic) {
             return PendingFailure{ .script = afterRequest({ line(text), flush }),
                                    .last = exactly(diagnostic),
@@ -381,6 +380,8 @@ private slots:
                 QStringLiteral("dot: Bridge exited with code -?\\d+\\.\\ncrash stderr")),
             .previous = session
         };
+        QTest::newRow("early_accepted") << earlyReply(
+            QStringLiteral(R"({"type":"send_accepted","request_id":"1","turn_id":"turn-1"})"));
         QTest::newRow("early_error")
             << PendingFailure{ .script = { line(earlyError), flush },
                                .last = exactly(QStringLiteral("dot: Bridge startup failed.")),
@@ -392,6 +393,8 @@ private slots:
                                                        .previous = session,
                                                        .requests = 0,
                                                        .eofBytes = { 0 } };
+        QTest::newRow("early_rejected") << earlyReply(QStringLiteral(
+            R"({"type":"send_rejected","kind":"turn_active","request_id":"1","message":"no"})"));
         QTest::newRow("error") << reply(
             QStringLiteral(R"({"type":"error","request_id":"{request_id_1}","message":"no"})"),
             QStringLiteral("dot: Bridge reported a fatal error."));
@@ -465,10 +468,9 @@ private slots:
         backend.setAcceptTimeoutMs(failure.acceptTimeoutMs);
         backend.setReadyTimeoutMs(failure.readyTimeoutMs);
         QSignalSpy acceptedSpy(&backend, &ChatBackend::sendAccepted);
-        QSignalSpy failedSpy(&backend, &ChatBackend::sendFailed);
         QVERIFY(backend.send(QStringLiteral("hello")));
-        QCOMPARE(failedSpy.count(), 0);
-        QTRY_COMPARE(failedSpy.count(), 1);
+        QCOMPARE(model.count(), 0);
+        QTRY_VERIFY(model.textAt(model.count() - 1).startsWith(QStringLiteral("dot:")));
         const auto last = model.textAt(model.count() - 1);
         QVERIFY2(QRegularExpression(failure.last).match(last).hasMatch(), qPrintable(last));
         if(!failure.previous.isEmpty())
@@ -483,12 +485,10 @@ private slots:
         QTRY_COMPARE(backend.findChild<QProcess *>()->state(), QProcess::NotRunning);
         QCOMPARE(model.count(), count);
         QCOMPARE(acceptedSpy.count(), 0);
-        QCOMPARE(failedSpy.count(), 1);
         QVERIFY(!backend.send(QStringLiteral("never resend")));
         QCOMPARE(model.count(), count + 1);
         QCOMPARE(model.textAt(count),
                  QStringLiteral("dot: Bridge connection is closed; restart dot to send again."));
-        QCOMPARE(failedSpy.count(), 1);
         QCOMPARE(fixture.entries(QStringLiteral("request")).size(), failure.requests);
         QCOMPARE(fixture.entries(QStringLiteral("eof_bytes")), failure.eofBytes);
     }
@@ -543,7 +543,6 @@ private slots:
                      bridgeCommand("line", accepted), bridgeCommand("flush"), fixture.gate() },
                    tail)));
         QSignalSpy acceptedSpy(&backend, &ChatBackend::sendAccepted);
-        QSignalSpy failedSpy(&backend, &ChatBackend::sendFailed);
         QVERIFY(backend.send(QStringLiteral("hello")));
         QTRY_COMPARE(acceptedSpy.count(), 1);
         QVERIFY(fixture.release());
@@ -554,7 +553,6 @@ private slots:
         QCOMPARE(model.count(), count + 1);
         QCOMPARE(model.textAt(count),
                  QStringLiteral("dot: Bridge connection is closed; restart dot to send again."));
-        QCOMPARE(failedSpy.count(), 0);
         QCOMPARE(fixture.entries(QStringLiteral("request")).size(), 1);
     }
 
@@ -568,12 +566,11 @@ private slots:
                                            bridgeCommand("line", ended), bridgeCommand("flush"),
                                            fixture.gate() }));
         QSignalSpy acceptedSpy(&backend, &ChatBackend::sendAccepted);
-        QSignalSpy failedSpy(&backend, &ChatBackend::sendFailed);
         QVERIFY(backend.send(QStringLiteral("hello")));
         QTRY_COMPARE(model.count(), 3);
         backend.findChild<QProcess *>()->closeWriteChannel();
         QVERIFY(backend.send(QStringLiteral("again")));
-        QTRY_COMPARE(failedSpy.count(), 1);
+        QTRY_COMPARE(model.count(), 4);
         QCOMPARE(model.textAt(model.count() - 1),
                  QStringLiteral("dot: Cannot write prompt to the bridge; delivery is uncertain."));
         QCOMPARE(acceptedSpy.count(), 1);
@@ -594,9 +591,10 @@ private slots:
                                            bridgeCommand("mark", QStringLiteral("graceful")) }));
         backend.setAcceptTimeoutMs(150);
         backend.setRetireTimeoutMs(3000);
-        QSignalSpy failedSpy(&backend, &ChatBackend::sendFailed);
         QVERIFY(backend.send(QStringLiteral("hello")));
-        QTRY_COMPARE(failedSpy.count(), 1);
+        QTRY_COMPARE(model.textAt(model.count() - 1),
+                     QStringLiteral(
+                         "dot: Bridge acceptance timed out after 150 ms; delivery is uncertain."));
         QTRY_COMPARE_WITH_TIMEOUT(fixture.entries(QStringLiteral("marker")).size(), 1, 6000);
         QCOMPARE(fixture.entries(QStringLiteral("marker")).first().toString(),
                  QStringLiteral("graceful"));
@@ -612,13 +610,11 @@ private slots:
                                             bridgeCommand("read"), bridgeCommand("line", accepted),
                                             bridgeCommand("flush") }));
         QSignalSpy acceptedSpy(backend.get(), &ChatBackend::sendAccepted);
-        QSignalSpy failedSpy(backend.get(), &ChatBackend::sendFailed);
         QVERIFY(backend->send(QStringLiteral("hello")));
         QTRY_COMPARE(acceptedSpy.count(), 1);
         const auto count = model.count();
         backend.reset();
         QCOMPARE(model.count(), count);
-        QCOMPARE(failedSpy.count(), 0);
         // The fixture's final drain logs only after EOF, so a bridge killed first leaves no entry.
         const auto eof = fixture.entries(QStringLiteral("eof_bytes"));
         QCOMPARE(eof.size(), 1);
@@ -651,7 +647,6 @@ private slots:
         backend->setReadyTimeoutMs(2000);
         backend->setRetireTimeoutMs(2000);
         QSignalSpy acceptedSpy(backend.get(), &ChatBackend::sendAccepted);
-        QSignalSpy failedSpy(backend.get(), &ChatBackend::sendFailed);
         QVERIFY(backend->send(QStringLiteral("hello")));
         QTRY_COMPARE(fixture.entries(QStringLiteral("child_pid")).size(), 1);
         const auto parent = OpenProcess(
@@ -673,7 +668,10 @@ private slots:
             backend.reset();
             QVERIFY2(elapsed.elapsed() < 2500, "Backend destruction blocked for 2.5 seconds");
         } else {
-            QTRY_COMPARE(failedSpy.count(), 1);
+            QTRY_COMPARE(
+                model.textAt(model.count() - 1),
+                QStringLiteral(
+                    "dot: Bridge startup timed out after 2000 ms; the prompt was not sent."));
             // The bridge ignores EOF, so it survives until the grace ends.
             QCOMPARE(WaitForSingleObject(parent, 0), WAIT_TIMEOUT);
         }

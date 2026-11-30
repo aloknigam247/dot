@@ -437,7 +437,6 @@ private slots:
         QVERIFY(fixture.prepare(*backend, script));
         backend->setAcceptTimeoutMs(scenario == QStringLiteral("timeout") ? 150 : 60000);
         QSignalSpy acceptedSpy(backend, &ChatBackend::sendAccepted);
-        QSignalSpy failedSpy(backend, &ChatBackend::sendFailed);
         clickItem(scene.window, scene.toggle);
         QTRY_COMPARE(scene.window->activeFocusItem(), scene.input);
         QTest::keyClick(scene.window, Qt::Key_H);
@@ -475,7 +474,10 @@ private slots:
             QCOMPARE(scene.input->property("preeditText").toString(), QStringLiteral("\u3042"));
         }
         if(scenario == QStringLiteral("timeout")) {
-            QTRY_COMPARE(failedSpy.count(), 1);
+            QTRY_COMPARE(
+                model->textAt(model->count() - 1),
+                QStringLiteral(
+                    "dot: Bridge acceptance timed out after 150 ms; delivery is uncertain."));
             QCOMPARE(scene.input->property("text").toString(), QStringLiteral("hi"));
             QTest::keyClick(scene.window, Qt::Key_Exclam);
             const int count = model->count();
@@ -483,7 +485,6 @@ private slots:
             QTRY_COMPARE(backend->findChild<QProcess *>()->state(), QProcess::NotRunning);
             QCOMPARE(model->count(), count);
             QCOMPARE(acceptedSpy.count(), 0);
-            QCOMPARE(failedSpy.count(), 1);
             QCOMPARE(scene.input->property("text").toString(), QStringLiteral("hi!"));
             QCOMPARE(scene.window->activeFocusItem(), scene.input);
             QCOMPARE(fixture.entries(QStringLiteral("request")).size(), 1);
@@ -491,7 +492,6 @@ private slots:
         }
         QVERIFY(fixture.release(QStringLiteral("reply")));
         QTRY_COMPARE(acceptedSpy.count(), 1);
-        QCOMPARE(failedSpy.count(), 0);
         bool hasUserItem = false;
         for(int i = 0; i < model->count(); ++i)
             hasUserItem = hasUserItem || model->textAt(i) == userItem;

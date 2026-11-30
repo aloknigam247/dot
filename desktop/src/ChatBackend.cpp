@@ -199,7 +199,6 @@ void ChatBackend::settlePending(bool accepted) {
     m_pendingRequestId.clear();
     m_requestLine.clear();
     if(accepted) emit sendAccepted();
-    else emit sendFailed();
 }
 
 void ChatBackend::startBridge() {

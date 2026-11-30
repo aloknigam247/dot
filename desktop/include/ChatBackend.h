@@ -37,7 +37,6 @@ public:
 signals:
     void modelChanged();
     void sendAccepted();
-    void sendFailed();
 
 private:
     enum class State {
