@@ -105,6 +105,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
       - uses: actions/download-artifact@v8
         with:
           name: ${{ github.ref_name }}-apk
@@ -115,8 +120,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $changelog = "https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/android/CHANGELOG.md"
           $version = $env:GITHUB_REF_NAME.Substring("android-v".Length)
-          $notes = "Download dot.apk to install the signed Android app.`n`nChangelog: $changelog"
+          $changelog = Get-Content -LiteralPath "android/CHANGELOG.md" -Raw -Encoding utf8 -ErrorAction Stop
+          $escaped = [regex]::Escape($version)
+          $sections = @($changelog -csplit '(?m)(?=^##(?:[ \t]|\r?$))' -cmatch "^##[ \t]+\[?$escaped(?![\w.+-])")
+          if ($sections.Count -ne 1) {
+            throw "Expected one Android changelog entry for $version; found $($sections.Count)."
+          }
+          $entry = $sections[0].TrimEnd("`r", "`n")
+          $heading = "(?:$escaped|\[$escaped\]\([^\s()]+\))"
+          if ($entry -cnotmatch "^## $heading \(\d{4}-\d{2}-\d{2}\)[ \t]*\r?\n\s*\S") {
+            throw "Malformed or empty Android changelog entry for $version."
+          }
+          $notesFile = Join-Path $env:RUNNER_TEMP "$([guid]::NewGuid()).md"
+          Set-Content -LiteralPath $notesFile -Encoding utf8 -ErrorAction Stop -Value (
+            "Download dot.apk to install the signed Android app.`n`n$entry"
+          )
           gh release create $env:GITHUB_REF_NAME release/dot.apk --repo $env:GITHUB_REPOSITORY `
-            --verify-tag --latest=false --title "Android $version" --notes $notes
+            --verify-tag --latest=false --title "Android $version" --notes-file $notesFile
