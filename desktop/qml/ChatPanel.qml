@@ -43,7 +43,7 @@ Rectangle {
         if (!chatBackend.send(text))
             return
         pending.active = true
-        pending.edited = input.inputMethodComposing || input.preeditText.length > 0
+        pending.edited = input.inputMethodComposing
     }
 
     ChatModel { id: chatModel }
@@ -155,10 +155,6 @@ Rectangle {
                 onAccepted: panel.sendInput(text)
                 onInputMethodComposingChanged: {
                     if (pending.active && inputMethodComposing)
-                        pending.edited = true
-                }
-                onPreeditTextChanged: {
-                    if (pending.active && preeditText.length > 0)
                         pending.edited = true
                 }
                 onTextChanged: {

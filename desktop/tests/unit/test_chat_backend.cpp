@@ -165,9 +165,15 @@ private slots:
         QTest::ignoreMessage(QtWarningMsg, "ChatBackend: cannot send without a transcript model");
         QVERIFY(!backend.send(QStringLiteral("hello")));
         QVERIFY(backend.findChildren<QProcess *>().isEmpty());
+        auto previous = std::make_unique<ChatModel>();
         auto model = std::make_unique<ChatModel>();
+        backend.setModel(previous.get());
+        backend.setModel(previous.get());
+        QCOMPARE(modelSpy.count(), 1);
         backend.setModel(model.get());
+        previous.reset();
         QCOMPARE(backend.model(), model.get());
+        QCOMPARE(modelSpy.count(), 2);
         QVERIFY(fixture.prepare(backend, { bridgeCommand("line", ready), bridgeCommand("flush"),
                                            bridgeCommand("read"), bridgeCommand("line", accepted),
                                            bridgeCommand("flush"), fixture.gate(),
@@ -177,7 +183,7 @@ private slots:
         QTRY_COMPARE(acceptedSpy.count(), 1);
         model.reset();
         QCOMPARE(backend.model(), nullptr);
-        QCOMPARE(modelSpy.count(), 2);
+        QCOMPARE(modelSpy.count(), 3);
         QTest::ignoreMessage(QtWarningMsg,
                              "ChatBackend: no transcript model: dot: Bridge exited with code 0.");
         QVERIFY(fixture.release());
