@@ -20,6 +20,11 @@ private slots:
         QVERIFY(initialExtCmdline);
         QCOMPARE(initialExtCmdline->toBool(), true);
 
+        // startTestNvim passes -n; Neovim's default updatecount is 200.
+        const auto initialUpdateCount = evalSync(conn, QStringLiteral("&updatecount"));
+        QVERIFY(initialUpdateCount);
+        QCOMPARE(initialUpdateCount->toInt(), 0);
+
         // The `restart` UI event landed with nvim API level 14. On older servers
         // :restart just quits, so there is nothing to exercise.
         const auto apiLevel = evalSync(conn, QStringLiteral("api_info().version.api_level"));
@@ -60,6 +65,11 @@ private slots:
 
         // The reconnected server is a genuinely different process...
         QVERIFY2(newPidVal != 0, "did not reconnect to a new nvim process after :restart");
+
+        // :restart! relaunches with the original v:argv, so -n must still apply.
+        const auto restartedUpdateCount = evalSync(conn, QStringLiteral("&updatecount"), 5000);
+        QVERIFY(restartedUpdateCount);
+        QCOMPARE(restartedUpdateCount->toInt(), 0);
 
         // ...and it is fresh: the pre-restart marker did not survive.
         const auto exists = evalSync(conn, QStringLiteral("exists('g:dot_before_restart')"), 5000);
