@@ -26,10 +26,10 @@ param(
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Drawing
 
-# Build argv: -u <init> -i NONE  <extra>  <file>
+# Build argv: -u <init> -i NONE -n  <extra>  <file>
 $argv = @()
 if ($InitFile) { $argv += @("-u", $InitFile) } else { $argv += @("-u", "NONE") }
-$argv += @("-i", "NONE")
+$argv += @("-i", "NONE", "-n")
 $argv += $ExtraArgs
 if ($File) { $argv += $File }
 

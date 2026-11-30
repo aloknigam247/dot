@@ -42,7 +42,8 @@ private slots:
         // NvimConnector::start() is the production wiring; this test
         // verifies the underlying forward path it depends on.
         MsgpackRpc rpc;
-        QVERIFY(rpc.startEmbeddedNvim(locateNvim(), QStringList{ path }));
+        QVERIFY(rpc.startEmbeddedNvim(
+            locateNvim(), QStringList{ QStringLiteral("--clean"), QStringLiteral("-n"), path }));
 
         // Attach UI so nvim's startup completes and the file argument is
         // actually loaded into a buffer.

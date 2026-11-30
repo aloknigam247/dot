@@ -30,16 +30,16 @@ inline QString locateNvim() {
     return p.isEmpty() ? QStringLiteral("nvim") : p;
 }
 
-// Starts nvim with --clean (no user config, no plugins, no shada) plus any
-// caller-supplied args. Using --clean isolates tests from the developer's
+// Starts nvim with --clean (no user config, no plugins, no shada) and -n (no
+// swap files) plus any caller-supplied args. Using --clean isolates tests from the developer's
 // init.vim / init.lua, so assertions like "row 0 starts with 'abc'" don't
 // break on machines whose config adds `set number`, `set cmdheight=0`, etc.
 // Tests that need specific nvim options should pass them explicitly via
 // `--cmd 'set ...'` or `-u <path-to-test-config.lua>` in extraArgs.
 inline bool startTestNvim(NvimConnector &conn, const QStringList &extraArgs = {}) {
     QStringList args;
-    args.reserve(extraArgs.size() + 1);
-    args << QStringLiteral("--clean");
+    args.reserve(extraArgs.size() + 2);
+    args << QStringLiteral("--clean") << QStringLiteral("-n");
     args += extraArgs;
     return conn.start(locateNvim(), args);
 }

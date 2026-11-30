@@ -54,7 +54,7 @@ ctest --preset release --output-on-failure -R "^test_grid_model$"
 
 ## Integration and smoke harness
 
-Use `startTestNvim` from [IntegrationHelpers.h](integration/IntegrationHelpers.h); it supplies `--clean`.
+Use `startTestNvim` from [IntegrationHelpers.h](integration/IntegrationHelpers.h); it supplies `--clean -n`.
 Pass fixture-specific options explicitly rather than inheriting the developer's Neovim configuration.
 When testing an intentionally disabled extension, assert the behavior defined by `packAttachOptions` in
 `NvimConnector.cpp` and name the gate; do not silently enable it for the test.
