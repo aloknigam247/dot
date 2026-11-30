@@ -158,6 +158,32 @@ private slots:
         QCOMPARE(fixture.entries(QStringLiteral("cwd")).first().toString(), QDir::currentPath());
     }
 
+    void modelLifetime() {
+        FakeBridgeFixture fixture;
+        ChatBackend backend;
+        QSignalSpy modelSpy(&backend, &ChatBackend::modelChanged);
+        QTest::ignoreMessage(QtWarningMsg, "ChatBackend: cannot send without a transcript model");
+        QVERIFY(!backend.send(QStringLiteral("hello")));
+        QVERIFY(backend.findChildren<QProcess *>().isEmpty());
+        auto model = std::make_unique<ChatModel>();
+        backend.setModel(model.get());
+        QCOMPARE(backend.model(), model.get());
+        QVERIFY(fixture.prepare(backend, { bridgeCommand("line", ready), bridgeCommand("flush"),
+                                           bridgeCommand("read"), bridgeCommand("line", accepted),
+                                           bridgeCommand("flush"), fixture.gate(),
+                                           QJsonObject{ { "op", "exit" }, { "code", 0 } } }));
+        QSignalSpy acceptedSpy(&backend, &ChatBackend::sendAccepted);
+        QVERIFY(backend.send(QStringLiteral("hello")));
+        QTRY_COMPARE(acceptedSpy.count(), 1);
+        model.reset();
+        QCOMPARE(backend.model(), nullptr);
+        QCOMPARE(modelSpy.count(), 2);
+        QTest::ignoreMessage(QtWarningMsg,
+                             "ChatBackend: no transcript model: dot: Bridge exited with code 0.");
+        QVERIFY(fixture.release());
+        QTRY_COMPARE(backend.findChild<QProcess *>()->state(), QProcess::NotRunning);
+    }
+
     void handshake_data() {
         QTest::addColumn<QString>("line");
         QTest::addColumn<bool>("compatible");
@@ -501,6 +527,31 @@ private slots:
                  QStringLiteral("dot: Bridge connection is closed; restart dot to send again."));
         QCOMPARE(failedSpy.count(), 0);
         QCOMPARE(fixture.entries(QStringLiteral("request")).size(), 1);
+    }
+
+    void writeFailure() {
+        FakeBridgeFixture fixture;
+        ChatModel model;
+        ChatBackend backend;
+        backend.setModel(&model);
+        QVERIFY(fixture.prepare(backend, { bridgeCommand("line", ready), bridgeCommand("flush"),
+                                           bridgeCommand("read"), bridgeCommand("line", accepted),
+                                           bridgeCommand("line", ended), bridgeCommand("flush"),
+                                           fixture.gate() }));
+        QSignalSpy acceptedSpy(&backend, &ChatBackend::sendAccepted);
+        QSignalSpy failedSpy(&backend, &ChatBackend::sendFailed);
+        QVERIFY(backend.send(QStringLiteral("hello")));
+        QTRY_COMPARE(model.count(), 3);
+        backend.findChild<QProcess *>()->closeWriteChannel();
+        QVERIFY(backend.send(QStringLiteral("again")));
+        QTRY_COMPARE(failedSpy.count(), 1);
+        QCOMPARE(model.textAt(model.count() - 1),
+                 QStringLiteral("dot: Cannot write prompt to the bridge; delivery is uncertain."));
+        QCOMPARE(acceptedSpy.count(), 1);
+        QVERIFY(fixture.release());
+        QTRY_COMPARE(backend.findChild<QProcess *>()->state(), QProcess::NotRunning);
+        QCOMPARE(fixture.entries(QStringLiteral("request")).size(), 1);
+        QCOMPARE(fixture.entries(QStringLiteral("eof_bytes")), QJsonArray{ 0 });
     }
 
     void gracefulRetirement() {

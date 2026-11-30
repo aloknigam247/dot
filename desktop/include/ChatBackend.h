@@ -3,6 +3,7 @@
 
 #include "BridgeProtocol.h"
 #include "ChatModel.h"
+#include "DotMacros.h"
 
 #include <QObject>
 #include <QPointer>
@@ -21,6 +22,7 @@ class ChatBackend : public QObject {
 public:
     explicit ChatBackend(QObject *parent = nullptr);
     ~ChatBackend() override;
+    DOT_DISABLE_COPY_MOVE(ChatBackend)
 
     ChatModel *model() const { return m_model; }
 
@@ -44,7 +46,7 @@ private:
         Failed,
         Idle,
         Ready,
-        Starting
+        Starting,
     };
 
     void appendRow(const QString &text);

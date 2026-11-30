@@ -1,7 +1,7 @@
 #include "ChatBackend.h"
 
-#include <memory>
 #include <utility>
+#include <vector>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -230,27 +230,36 @@ void ChatBackend::startBridge() {
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     if(!m_job || !SetInformationJobObject(m_job, JobObjectExtendedLimitInformation, &limits,
                                           sizeof(limits))) {
+        // no-cover:start - Windows API failure cannot be induced safely.
         failConnection(tr("Cannot create bridge process job: %1.").arg(GetLastError()));
         return;
+        // no-cover:end
     }
     InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
     if(size == 0 || GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
+        // no-cover:start - Windows API failure cannot be induced safely.
         failConnection(tr("Cannot size bridge process attributes: %1.").arg(GetLastError()));
         return;
+        // no-cover:end
     }
-    const auto storage = std::make_unique<std::byte[]>(size);
+    std::vector<std::byte> storage(size);
     // The Windows API exposes a variable-sized opaque attribute list.
-    auto *attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.get());
+    void *buffer = storage.data();
+    auto *attributes = static_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(buffer);
     if(!InitializeProcThreadAttributeList(attributes, 1, 0, &size)) {
+        // no-cover:start - Windows API failure cannot be induced safely.
         failConnection(tr("Cannot initialize bridge process attributes: %1.").arg(GetLastError()));
         return;
+        // no-cover:end
     }
-    if(!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &m_job,
-                                  sizeof(m_job), nullptr, nullptr)) {
+    if(!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                                  static_cast<void *>(&m_job), sizeof(m_job), nullptr, nullptr)) {
+        // no-cover:start - Windows API failure cannot be induced safely.
         const auto error = GetLastError();
         DeleteProcThreadAttributeList(attributes);
         failConnection(tr("Cannot assign bridge process job: %1.").arg(error));
         return;
+        // no-cover:end
     }
     m_process->setCreateProcessArgumentsModifier(
         [&startup, attributes](QProcess::CreateProcessArguments *args) {
