@@ -1,3 +1,9 @@
+## [1.9.1](https://github.com/aloknigam247/dot/compare/dot-v1.9.0...dot-v1.9.1) (2026-11-30)
+
+### Fixed
+
+* **cmdline:** always enable the command panel ([#321](https://github.com/aloknigam247/dot/issues/321)) ([e421402](https://github.com/aloknigam247/dot/commit/e421402122207c59819b9c10bf4ad56d7b7a8c54)), closes [#318](https://github.com/aloknigam247/dot/issues/318)
+
 ## [1.9.0](https://github.com/aloknigam247/dot/compare/dot-v1.8.0...dot-v1.9.0) (2026-11-28)
 
 ### Added
