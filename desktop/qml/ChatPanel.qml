@@ -25,6 +25,9 @@ Rectangle {
 
     required property DesktopMetrics metrics
 
+    // Acceptance clears the input only when the draft is unchanged since the send.
+    property bool draftEdited: false
+
     signal closed()
 
     function open() {
@@ -40,10 +43,8 @@ Rectangle {
     }
 
     function sendInput(text) {
-        if (!chatBackend.send(text))
-            return
-        pending.active = true
-        pending.edited = input.inputMethodComposing
+        if (chatBackend.send(text))
+            draftEdited = input.inputMethodComposing
     }
 
     ChatModel { id: chatModel }
@@ -53,17 +54,9 @@ Rectangle {
         model: chatModel
 
         onSendAccepted: {
-            pending.active = false
-            if (!pending.edited)
+            if (!panel.draftEdited)
                 input.clear()
         }
-        onSendFailed: pending.active = false
-    }
-
-    QtObject {
-        id: pending
-        property bool active: false
-        property bool edited: false
     }
 
     Column {
@@ -154,13 +147,10 @@ Rectangle {
 
                 onAccepted: panel.sendInput(text)
                 onInputMethodComposingChanged: {
-                    if (pending.active && inputMethodComposing)
-                        pending.edited = true
+                    if (inputMethodComposing)
+                        panel.draftEdited = true
                 }
-                onTextChanged: {
-                    if (pending.active)
-                        pending.edited = true
-                }
+                onTextChanged: panel.draftEdited = true
                 // Escape hands focus back to the grid via requestClose().
                 Keys.onEscapePressed: panel.requestClose()
             }

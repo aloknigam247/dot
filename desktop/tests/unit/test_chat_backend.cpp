@@ -101,6 +101,10 @@ private slots:
             { "[]", BridgeRecord::Kind::Malformed },
             { "{}", BridgeRecord::Kind::Malformed },
             { R"({"type":1})", BridgeRecord::Kind::Malformed },
+            { R"({"type":"cancel_acknowledged","request_id":"c","turn_id":"t"})",
+              BridgeRecord::Kind::CancelReply },
+            { R"({"type":"cancel_rejected","request_id":"c","kind":"no_active_turn"})",
+              BridgeRecord::Kind::CancelReply },
             { R"({"type":"item","item":12})", BridgeRecord::Kind::Malformed },
             { R"({"type":"ready"})", BridgeRecord::Kind::IncompatibleReady },
             { R"({"type":"ready","cli":{"protocol":1}})", BridgeRecord::Kind::IncompatibleReady },
@@ -346,6 +350,7 @@ private slots:
         const auto exited = QStringLiteral("dot: Bridge exited with code 7.");
         const auto mismatch =
             QStringLiteral("dot: Bridge reply does not match the pending request or active turn.");
+        const auto outOfSequence = QStringLiteral("dot: Bridge record arrived out of sequence.");
         const auto truncated = QStringLiteral("{\"type\":\"it");
         const auto reply = [&](const QString &text, const QString &diagnostic) {
             return PendingFailure{ .script = afterRequest({ line(text), flush }),
@@ -364,6 +369,10 @@ private slots:
             .script = afterRequest({ bridgeCommand("stderr", QStringLiteral(" \t")), exit7 }),
             .last = exactly(exited)
         };
+        QTest::newRow("cancel_reply") << reply(
+            QStringLiteral(
+                R"({"type":"cancel_rejected","kind":"no_active_turn","message":"no","request_id":"c"})"),
+            outOfSequence);
         QTest::newRow("crash") << PendingFailure{
             .script = afterRequest({ line(itemLine(session)), flush,
                                      bridgeCommand("stderr", QStringLiteral("crash stderr")),
@@ -378,11 +387,19 @@ private slots:
                                .previous = earlyError,
                                .requests = 0,
                                .eofBytes = { 0 } };
+        QTest::newRow("early_item") << PendingFailure{ .script = { line(itemLine(session)), flush },
+                                                       .last = exactly(outOfSequence),
+                                                       .previous = session,
+                                                       .requests = 0,
+                                                       .eofBytes = { 0 } };
         QTest::newRow("error") << reply(
             QStringLiteral(R"({"type":"error","request_id":"{request_id_1}","message":"no"})"),
             QStringLiteral("dot: Bridge reported a fatal error."));
         QTest::newRow("exit") << PendingFailure{ .script = afterRequest({ exit7 }),
                                                  .last = exactly(exited) };
+        QTest::newRow("late_incompatible_ready")
+            << reply(QStringLiteral(R"({"type":"ready","protocol":2})"), outOfSequence);
+        QTest::newRow("late_ready") << reply(ready, outOfSequence);
         QTest::newRow("malformed")
             << PendingFailure{ .script = afterRequest({ line(QStringLiteral("not json")),
                                                         line(itemLine(session)), flush }),
@@ -484,12 +501,18 @@ private slots:
         const auto output = [](const QString &line) {
             return QJsonArray{ bridgeCommand("line", line), bridgeCommand("flush") };
         };
+        const auto outOfSequence = QStringLiteral("dot: Bridge record arrived out of sequence.");
+        QTest::newRow("cancel_reply")
+            << output(QStringLiteral(
+                   R"({"type":"cancel_acknowledged","request_id":"c","turn_id":"turn-1"})"))
+            << outOfSequence;
         QTest::newRow("exit") << QJsonArray{ QJsonObject{ { "op", "exit" }, { "code", 3 } } }
                               << QStringLiteral("dot: Bridge exited with code 3.");
         QTest::newRow("fatal_error")
             << output(QStringLiteral(
                    R"({"type":"error","kind":"event_stream_closed","message":"closed"})"))
             << QStringLiteral("dot: Bridge reported a fatal error.");
+        QTest::newRow("late_ready") << output(ready) << outOfSequence;
         QTest::newRow("malformed")
             << output(QStringLiteral("bad")) << QStringLiteral("dot: Malformed bridge output.");
         QTest::newRow("reply_accepted") << output(accepted) << mismatch;

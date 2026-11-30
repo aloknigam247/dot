@@ -103,18 +103,27 @@ void ChatBackend::consume(const BridgeRecord &record) {
     appendRow(record.rowText);
     const auto pending =
         m_state == State::AwaitingAcceptance && record.requestId == m_pendingRequestId;
+    const auto starting = m_state == State::Starting;
     const auto mismatch = [this] {
         failConnection(tr("Bridge reply does not match the pending request or active turn."));
     };
+    const auto unexpected = [this] {
+        failConnection(tr("Bridge record arrived out of sequence."));
+    };
     switch(record.kind) {
+        case BridgeRecord::Kind::CancelReply:
+            unexpected();
+            break;
         case BridgeRecord::Kind::Error:
-            failConnection(m_state == State::Starting ? tr("Bridge startup failed.")
-                                                      : tr("Bridge reported a fatal error."));
+            failConnection(starting ? tr("Bridge startup failed.")
+                                    : tr("Bridge reported a fatal error."));
             break;
         case BridgeRecord::Kind::IncompatibleReady:
-            failConnection(tr("Unsupported or missing bridge protocol version."));
+            if(starting) failConnection(tr("Unsupported or missing bridge protocol version."));
+            else unexpected();
             break;
         case BridgeRecord::Kind::Item:
+            if(starting) unexpected();
             break;
         case BridgeRecord::Kind::Malformed:
             failConnection(tr("Malformed bridge output."));
@@ -122,9 +131,11 @@ void ChatBackend::consume(const BridgeRecord &record) {
         case BridgeRecord::Kind::Other:
             break;
         case BridgeRecord::Kind::Ready:
-            if(m_state == State::Starting) {
+            if(starting) {
                 m_state = State::AwaitingAcceptance;
                 writeRequest();
+            } else {
+                unexpected();
             }
             break;
         case BridgeRecord::Kind::SendAccepted:
@@ -167,14 +178,14 @@ void ChatBackend::failConnection(const QString &reason) {
     if(m_state == State::Failed) return;
     m_state = State::Failed;
     m_deadline.stop();
-    if(m_process) drainStderr();
+    drainStderr();
     auto tail = QString::fromUtf8(m_stderrTail);
     while(!tail.isEmpty() && tail.back().isSpace()) tail.chop(1);
     appendRow(QStringLiteral("dot: ") + reason +
               (tail.isEmpty() ? QString() : QStringLiteral("\n") + tail));
     settlePending(false);
     clearActiveTurn();
-    if(m_process && m_process->state() != QProcess::NotRunning) {
+    if(m_process->state() != QProcess::NotRunning) {
         m_process->closeWriteChannel();
         m_deadline.start(m_retireTimeoutMs);
     } else {
@@ -280,7 +291,7 @@ void ChatBackend::startBridge() {
 void ChatBackend::stopProcessTree() {
     closeJob();
 #ifndef Q_OS_WIN
-    if(m_process && m_process->state() != QProcess::NotRunning) m_process->kill();
+    if(m_process->state() != QProcess::NotRunning) m_process->kill();
 #endif
 }
 

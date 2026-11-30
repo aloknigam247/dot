@@ -4,7 +4,7 @@
 
 | Component | Role |
 | --- | --- |
-| [ChatPanel.qml](../../desktop/qml/ChatPanel.qml) | Owns `ChatModel` and `ChatBackend`; tracks the pending request and draft edits |
+| [ChatPanel.qml](../../desktop/qml/ChatPanel.qml) | Owns `ChatModel` and `ChatBackend`; tracks draft edits after a send |
 | [ChatBackend](../../desktop/src/ChatBackend.cpp) | Owns the bridge process, request correlation, deadlines, and process lifetime |
 | [BridgeProtocol](../../desktop/src/BridgeProtocol.cpp) | Classifies each stdout line as a record |
 | [ChatModel](../../desktop/src/ChatModel.cpp) | Passive transcript; the backend appends one `system` row per record |
@@ -22,6 +22,8 @@ The bridge record reference is the [Copilot CLI bridge](../../README.md#copilot-
   on connection failure.
 - A `send_accepted` or `send_rejected` matches only the pending request while awaiting acceptance; a `turn_ended`
   matches only the active turn. Any other such record is an unmatched reply.
+- A `ready` after startup, an `item` before `ready`, and any `cancel_acknowledged` or `cancel_rejected` are
+  out-of-sequence records; dot never sends `cancel`.
 
 ## Connection states
 
@@ -34,7 +36,7 @@ The bridge record reference is the [Copilot CLI bridge](../../README.md#copilot-
 | Active | Matching `turn_ended` | Ready |
 | Starting | Incompatible `ready` or ready timeout | Failed |
 | AwaitingAcceptance | Acceptance timeout, or matching `send_rejected` | Failed |
-| Any running state | `error`, unmatched reply, launch failure, malformed line, write failure, process error, or exit | Failed |
+| Any running state | `error`, unmatched reply, out-of-sequence record, launch failure, malformed line, write failure, process error, or exit | Failed |
 
 Failed is terminal until dot restarts: later output is ignored and sends are rejected. A send outside Idle or Ready
 is rejected locally. Send results are delivered after `send` returns.

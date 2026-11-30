@@ -8,6 +8,7 @@ namespace dot {
 
 struct BridgeRecord {
     enum class Kind {
+        CancelReply,
         Error,
         IncompatibleReady,
         Item,

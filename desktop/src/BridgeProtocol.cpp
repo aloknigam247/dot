@@ -17,7 +17,9 @@ BridgeRecord BridgeRecord::parse(QByteArrayView line) {
     record.requestId = object.value(QStringLiteral("request_id")).toString();
     record.turnId = object.value(QStringLiteral("turn_id")).toString();
     const auto name = type.toString();
-    if(name == QStringLiteral("error")) {
+    if(name == QStringLiteral("cancel_acknowledged") || name == QStringLiteral("cancel_rejected")) {
+        record.kind = Kind::CancelReply;
+    } else if(name == QStringLiteral("error")) {
         record.kind = Kind::Error;
     } else if(name == QStringLiteral("item")) {
         const auto item = object.value(QStringLiteral("item"));
