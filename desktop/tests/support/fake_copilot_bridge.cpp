@@ -1,5 +1,4 @@
 #include <cstdio>
-#include <cstdlib>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -82,7 +81,6 @@ int main(int argc, char **argv) {
 #ifdef Q_OS_WIN
             TerminateProcess(GetCurrentProcess(), 0xC0000005);
 #endif
-            std::abort();
         } else if(operation == QStringLiteral("drain")) {
             qint64 count = 0;
             for(auto line = readLine(); !line.isEmpty(); line = readLine()) count += line.size();
@@ -112,8 +110,6 @@ int main(int argc, char **argv) {
                 qFatal("fake bridge: PeekNamedPipe failed: %lu", GetLastError());
             }
             record({ { QStringLiteral("available"), static_cast<qint64>(available) } });
-#else
-            qFatal("fake bridge: stdin probe requires Windows");
 #endif
         } else if(operation == QStringLiteral("read")) {
             const auto line = readLine();

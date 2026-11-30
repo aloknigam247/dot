@@ -56,7 +56,6 @@ private:
     void drainStdout();
     void failConnection(const QString &reason);
     void startBridge();
-    void stopProcessTree();
     void writeRequest();
 
     int m_acceptTimeoutMs = 30000;

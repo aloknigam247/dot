@@ -17,7 +17,7 @@ ChatBackend::ChatBackend(QObject *parent) : QObject(parent) {
     m_deadline.setSingleShot(true);
     connect(&m_deadline, &QTimer::timeout, this, [this] {
         if(m_state == State::Failed) {
-            stopProcessTree();
+            closeJob();
         } else {
             failConnection(
                 m_state == State::Starting
@@ -35,7 +35,7 @@ ChatBackend::~ChatBackend() {
     m_process->disconnect(this);
     m_process->closeWriteChannel();
     if(m_process->state() != QProcess::NotRunning) m_process->waitForFinished(500);
-    stopProcessTree();
+    closeJob();
     if(m_process->state() != QProcess::NotRunning) m_process->waitForFinished(500);
 }
 
@@ -207,12 +207,7 @@ void ChatBackend::startBridge() {
     m_process->setProcessChannelMode(QProcess::SeparateChannels);
     m_process->setProgram(m_bridgeProgram.isEmpty()
                               ? QDir(QCoreApplication::applicationDirPath())
-                                    .filePath(
-#ifdef Q_OS_WIN
-                                        QStringLiteral("dot_copilot_bridge.exe"))
-#else
-                                        QStringLiteral("dot_copilot_bridge"))
-#endif
+                                    .filePath(QStringLiteral("dot_copilot_bridge.exe"))
                               : m_bridgeProgram);
 
 #ifdef Q_OS_WIN
@@ -268,13 +263,6 @@ void ChatBackend::startBridge() {
 #ifdef Q_OS_WIN
     m_process->setCreateProcessArgumentsModifier({});
     DeleteProcThreadAttributeList(attributes);
-#endif
-}
-
-void ChatBackend::stopProcessTree() {
-    closeJob();
-#ifndef Q_OS_WIN
-    if(m_process->state() != QProcess::NotRunning) m_process->kill();
 #endif
 }
 
