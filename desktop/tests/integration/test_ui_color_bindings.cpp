@@ -1,3 +1,4 @@
+#include "ChatBackend.h"
 #include "ChatModel.h"
 #include "ColorPalette.h"
 #include "Config.h"
@@ -662,6 +663,16 @@ end)
         QCOMPARE(ui.editorPane->opacity(), qreal(0));
         QCOMPARE(ui.panel->opacity(), qreal(0));
         QCOMPARE(shell->opacity(), qreal(0));
+        QCOMPARE(ui.window->activeFocusItem(), ui.input);
+        auto *backend = ui.panel->findChild<ChatBackend *>();
+        QVERIFY(backend);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        backend->setBridgeProgram(directory.filePath(QStringLiteral("unused.exe")));
+        QTest::keyClick(ui.window, Qt::Key_X);
+        QTest::keyClick(ui.window, Qt::Key_Return);
+        QVERIFY(!backend->findChild<QProcess *>());
+        QCOMPARE(ui.input->property("text").toString(), QStringLiteral("x"));
         QCOMPARE(ui.window->activeFocusItem(), ui.input);
         QCOMPARE(colors->resolutionErrors(),
                  QStringList{ QStringLiteral("pane: missing foreground") });

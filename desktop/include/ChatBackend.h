@@ -44,24 +44,22 @@ private:
         AwaitingAcceptance,
         Failed,
         Idle,
+        Queued,
         Ready,
         Starting,
     };
 
     void appendRow(const QString &text);
-    void clearActiveTurn();
     void closeJob();
     void consume(const BridgeRecord &record);
     void drainStderr();
     void drainStdout();
     void failConnection(const QString &reason);
-    void settlePending(bool accepted);
     void startBridge();
     void stopProcessTree();
     void writeRequest();
 
     int m_acceptTimeoutMs = 30000;
-    QString m_activeRequestId;
     QString m_activeTurnId;
     QString m_bridgeProgram;
     QTimer m_deadline;
@@ -69,11 +67,11 @@ private:
     void *m_job = nullptr;
 #endif
     QPointer<ChatModel> m_model;
-    QString m_pendingRequestId;
     QProcess *m_process = nullptr;
     // The bridge bounds each startup step itself; this only catches a hung bridge.
     int m_readyTimeoutMs = 300000;
     quint64 m_requestCounter = 0;
+    QString m_requestId;
     QByteArray m_requestLine;
     int m_retireTimeoutMs = 10000;
     State m_state = State::Idle;

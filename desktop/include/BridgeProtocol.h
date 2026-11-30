@@ -1,7 +1,7 @@
 #ifndef BRIDGEPROTOCOL_H
 #define BRIDGEPROTOCOL_H
 
-#include <QByteArrayView>
+#include <QByteArray>
 #include <QString>
 
 namespace dot {
@@ -25,7 +25,7 @@ struct BridgeRecord {
     QString rowText;
     QString turnId;
 
-    static BridgeRecord parse(QByteArrayView line);
+    static BridgeRecord parse(const QByteArray &line);
 };
 
 } // namespace dot

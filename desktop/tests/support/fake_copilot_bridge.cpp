@@ -21,7 +21,8 @@
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     if(app.arguments().contains(QStringLiteral("--wait"))) {
-        for(;;) QThread::sleep(1);
+        QThread::sleep(30);
+        return 0;
     }
 #ifdef Q_OS_WIN
     if(_setmode(_fileno(stdin), _O_BINARY) == -1 || _setmode(_fileno(stdout), _O_BINARY) == -1 ||
@@ -118,6 +119,8 @@ int main(int argc, char **argv) {
             const auto line = readLine();
             const auto request = QJsonDocument::fromJson(line).object();
             const auto requestId = request.value(QStringLiteral("request_id")).toString();
+            if(request.value(QStringLiteral("type")).toString() != QStringLiteral("send"))
+                qFatal("fake bridge: expected a send request");
             if(requestId.isEmpty() || !line.endsWith('\n'))
                 qFatal("fake bridge: missing request line");
             requestIds.append(requestId);

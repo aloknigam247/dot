@@ -43,7 +43,7 @@ Rectangle {
     }
 
     function sendInput(text) {
-        if (chatBackend.send(text))
+        if (visible && colors.paneValid && chatBackend.send(text))
             draftEdited = input.inputMethodComposing
     }
 
@@ -115,7 +115,7 @@ Rectangle {
                         // text / HTML.
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
-                        color: panel.colors.primaryText
+                        color: block.author === "system" ? panel.colors.text : panel.colors.primaryText
                         font.family: $connector.guifontFamily
                         font.pointSize: $connector.guifontSize
                     }

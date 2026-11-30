@@ -1,6 +1,5 @@
 #include "ChatBackend.h"
 
-#include <utility>
 #include <vector>
 
 #include <QCoreApplication>
@@ -62,10 +61,10 @@ bool ChatBackend::send(const QString &prompt) {
         return false;
     }
 
-    m_pendingRequestId = QString::number(++m_requestCounter);
+    m_requestId = QString::number(++m_requestCounter);
     m_requestLine = QJsonDocument(QJsonObject{
                                       { QStringLiteral("prompt"), prompt },
-                                      { QStringLiteral("request_id"), m_pendingRequestId },
+                                      { QStringLiteral("request_id"), m_requestId },
                                       { QStringLiteral("type"), QStringLiteral("send") },
                                   })
                         .toJson(QJsonDocument::Compact) +
@@ -75,7 +74,7 @@ bool ChatBackend::send(const QString &prompt) {
         m_process = new QProcess(this);
         QTimer::singleShot(0, this, &ChatBackend::startBridge);
     } else {
-        m_state = State::AwaitingAcceptance;
+        m_state = State::Queued;
         QTimer::singleShot(0, this, &ChatBackend::writeRequest);
     }
     return true;
@@ -84,11 +83,6 @@ bool ChatBackend::send(const QString &prompt) {
 void ChatBackend::appendRow(const QString &text) {
     if(m_model) m_model->appendBlock(QStringLiteral("system"), text);
     else qWarning().noquote() << "ChatBackend: no transcript model:" << text;
-}
-
-void ChatBackend::clearActiveTurn() {
-    m_activeRequestId.clear();
-    m_activeTurnId.clear();
 }
 
 void ChatBackend::closeJob() {
@@ -101,8 +95,7 @@ void ChatBackend::closeJob() {
 
 void ChatBackend::consume(const BridgeRecord &record) {
     appendRow(record.rowText);
-    const auto pending =
-        m_state == State::AwaitingAcceptance && record.requestId == m_pendingRequestId;
+    const auto pending = m_state == State::AwaitingAcceptance && record.requestId == m_requestId;
     const auto starting = m_state == State::Starting;
     const auto mismatch = [this] {
         failConnection(tr("Bridge reply does not match the pending request or active turn."));
@@ -131,19 +124,15 @@ void ChatBackend::consume(const BridgeRecord &record) {
         case BridgeRecord::Kind::Other:
             break;
         case BridgeRecord::Kind::Ready:
-            if(starting) {
-                m_state = State::AwaitingAcceptance;
-                writeRequest();
-            } else {
-                unexpected();
-            }
+            if(starting) writeRequest();
+            else unexpected();
             break;
         case BridgeRecord::Kind::SendAccepted:
             if(pending) {
                 m_state = State::Active;
-                m_activeRequestId = record.requestId;
                 m_activeTurnId = record.turnId;
-                settlePending(true);
+                m_deadline.stop();
+                emit sendAccepted();
             } else {
                 mismatch();
             }
@@ -153,9 +142,11 @@ void ChatBackend::consume(const BridgeRecord &record) {
             else mismatch();
             break;
         case BridgeRecord::Kind::TurnEnded:
-            if(record.requestId == m_activeRequestId && record.turnId == m_activeTurnId) {
+            if(m_state == State::Active && record.requestId == m_requestId &&
+               record.turnId == m_activeTurnId) {
                 m_state = State::Ready;
-                clearActiveTurn();
+                m_activeTurnId.clear();
+                m_requestId.clear();
             } else {
                 mismatch();
             }
@@ -183,22 +174,15 @@ void ChatBackend::failConnection(const QString &reason) {
     while(!tail.isEmpty() && tail.back().isSpace()) tail.chop(1);
     appendRow(QStringLiteral("dot: ") + reason +
               (tail.isEmpty() ? QString() : QStringLiteral("\n") + tail));
-    settlePending(false);
-    clearActiveTurn();
+    m_activeTurnId.clear();
+    m_requestId.clear();
+    m_requestLine.clear();
     if(m_process->state() != QProcess::NotRunning) {
         m_process->closeWriteChannel();
         m_deadline.start(m_retireTimeoutMs);
     } else {
         closeJob();
     }
-}
-
-void ChatBackend::settlePending(bool accepted) {
-    if(m_pendingRequestId.isEmpty()) return;
-    m_deadline.stop();
-    m_pendingRequestId.clear();
-    m_requestLine.clear();
-    if(accepted) emit sendAccepted();
 }
 
 void ChatBackend::startBridge() {
@@ -295,13 +279,13 @@ void ChatBackend::stopProcessTree() {
 }
 
 void ChatBackend::writeRequest() {
-    if(m_state != State::AwaitingAcceptance) return;
-    m_deadline.stop();
-    const auto line = std::exchange(m_requestLine, {});
-    if(m_process->write(line) != line.size()) {
+    if(m_state == State::Failed) return;
+    if(m_process->write(m_requestLine) != m_requestLine.size()) {
         failConnection(tr("Cannot write prompt to the bridge; delivery is uncertain."));
         return;
     }
+    m_requestLine.clear();
+    m_state = State::AwaitingAcceptance;
     m_deadline.start(m_acceptTimeoutMs);
 }
 

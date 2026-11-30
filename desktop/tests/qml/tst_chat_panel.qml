@@ -292,7 +292,7 @@ TestCase {
         tryVerify(function() { return findChild(p, "chatMessage") !== null })
         const message = findChild(p, "chatMessage")
         verify(Qt.colorEqual(message.parent.color, p.colors.resting))
-        verify(Qt.colorEqual(message.color, p.colors.primaryText))
+        verify(Qt.colorEqual(message.color, p.colors.text))
     }
 
     function test_transcript_follows_newest_data() {

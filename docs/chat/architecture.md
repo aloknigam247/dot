@@ -18,9 +18,9 @@ The bridge record reference is the [Copilot CLI bridge](../../README.md#copilot-
 - `ready` is compatible only when its top-level `protocol` is the number `1`. `cli.protocol` is ignored.
 - `send_accepted`, `send_rejected`, and `turn_ended` need nonempty string IDs (`request_id`; also `turn_id` for
   acceptance and turn end). A record without them is malformed output.
-- The active request and turn IDs are recorded on matching acceptance and cleared on a `turn_ended` matching both, or
+- Matching acceptance associates the request with its `turn_id`. Both IDs are cleared on a matching `turn_ended` or
   on connection failure.
-- A `send_accepted` or `send_rejected` matches only the pending request while awaiting acceptance; a `turn_ended`
+- A `send_accepted` or `send_rejected` matches only a written request while awaiting acceptance; a `turn_ended`
   matches only the active turn. Any other such record is an unmatched reply.
 - A `ready` after startup, an `item` before `ready`, and any `cancel_acknowledged` or `cancel_rejected` are
   out-of-sequence records; dot never sends `cancel`.
@@ -31,7 +31,8 @@ The bridge record reference is the [Copilot CLI bridge](../../README.md#copilot-
 | --- | --- | --- |
 | Idle | First non-empty send; launch the bridge | Starting |
 | Starting | Compatible `ready`; write the request | AwaitingAcceptance |
-| Ready | Send; write the request | AwaitingAcceptance |
+| Ready | Queue a follow-up send | Queued |
+| Queued | Request written | AwaitingAcceptance |
 | AwaitingAcceptance | Matching `send_accepted` | Active |
 | Active | Matching `turn_ended` | Ready |
 | Starting | Incompatible `ready` or ready timeout | Failed |

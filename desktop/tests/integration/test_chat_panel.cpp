@@ -84,6 +84,11 @@ QString accessibleName(QQuickItem *item) {
     return iface ? iface->text(QAccessible::Name) : QString();
 }
 
+QString itemEnvelope(const QString &item) {
+    const QJsonObject envelope{ { "item", item }, { "source", "session" }, { "type", "item" } };
+    return QString::fromUtf8(QJsonDocument(envelope).toJson(QJsonDocument::Compact));
+}
+
 struct Scene {
     QQuickItem *grid = nullptr;
     QQuickItem *input = nullptr;
@@ -130,27 +135,29 @@ private slots:
 
     void chatPanelEndToEnd() {
         const QString bridgeReady = QStringLiteral(R"({"type":"ready","protocol":1})");
-        const QString replyText = QStringLiteral("Transcript message");
         const QString smallFontCommand =
             QStringLiteral("set guifont=Cascadia\\ Code:h12 linespace=0");
         const QString userItem = QStringLiteral(R"({"type":"user.message","content":"hi"})");
         QFETCH(bool, restart);
         FakeBridgeFixture fixture;
-        const auto envelope = QJsonDocument(QJsonObject{ { "item", userItem }, { "type", "item" } })
-                                  .toJson(QJsonDocument::Compact);
+        const auto reply = QStringLiteral(R"({"type":"assistant.message","content":"%1"})")
+                               .arg(QStringLiteral("long reply ").repeated(600));
         const QJsonArray script{
             bridgeCommand("line", bridgeReady),
             bridgeCommand("flush"),
             bridgeCommand("read"),
-            bridgeCommand("line", QString::fromUtf8(envelope)),
+            bridgeCommand("line", itemEnvelope(userItem)),
             bridgeCommand(
                 "line",
                 QStringLiteral(
                     R"({"type":"send_accepted","request_id":"{request_id_1}","turn_id":"t"})")),
+            bridgeCommand("line", itemEnvelope(reply)),
+            bridgeCommand("flush"),
+            fixture.gate(),
             bridgeCommand(
                 "line",
                 QStringLiteral(
-                    R"({"type":"turn_ended","request_id":"{request_id_1}","turn_id":"t"})")),
+                    R"({"type":"turn_ended","request_id":"{request_id_1}","turn_id":"t","outcome":"completed"})")),
             bridgeCommand("flush"),
         };
         NvimConnector conn;
@@ -284,42 +291,50 @@ private slots:
         QCOMPARE(cursor->baseline(), grid->baseline());
         QCOMPARE(cursor->fontName(), grid->fontName());
         QCOMPARE(cursor->fontSize(), grid->fontSize());
+        const QColor messageColor("#12ac87");
+        conn.command(QStringLiteral("highlight DotText guifg=#12ac87"));
+        QTRY_COMPARE(conn.colorPalette()->text(), messageColor);
+        QVERIFY(conn.colorPalette()->primaryText() != messageColor);
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE(input->property("text").toString(), QString());
         QTRY_COMPARE(model->count(), 4);
         const auto requestId = fixture.requestId();
-        const QStringList expected{
+        QStringList expected{
             bridgeReady,
             userItem,
             QStringLiteral(R"({"type":"send_accepted","request_id":"%1","turn_id":"t"})")
                 .arg(requestId),
-            QStringLiteral(R"({"type":"turn_ended","request_id":"%1","turn_id":"t"})")
-                .arg(requestId),
+            reply,
         };
         for(int i = 0; i < expected.size(); ++i) {
             QCOMPARE(model->authorAt(i), QStringLiteral("system"));
             QCOMPARE(model->textAt(i), expected[i]);
         }
 
-        const int replyIndex = model->count();
-        model->appendBlock(QStringLiteral("assistant"), replyText);
-        QCOMPARE(model->count(), replyIndex + 1);
-        QCOMPARE(model->authorAt(replyIndex), QStringLiteral("assistant"));
-        QCOMPARE(model->textAt(replyIndex), replyText);
+        auto *transcript = panel->findChild<QQuickItem *>(QStringLiteral("chatTranscript"));
+        QVERIFY(transcript);
         QVERIFY2(waitUntil(
                      [&] {
-            auto *message = findTextItem(panel, replyText);
-            return message && message->isVisible() && message->width() > 0 && message->height() > 0;
+            auto *message = findTextItem(panel, reply);
+            if(!message || !message->isVisible() || message->height() <= transcript->height() ||
+               message->property("color").value<QColor>() != messageColor)
+                return false;
+            const auto bottom = message->mapToItem(transcript, QPointF(0, message->height())).y();
+            return bottom > 0 && bottom <= transcript->height();
         }, 3000),
-                 "Transcript text did not appear in a visible delegate");
+                 "The tail of the tall SDK reply was not visible in the themed transcript");
 
         const QImage shot = grabItem(panel);
         QVERIFY2(!shot.isNull(), "grabToImage returned a null image for the panel");
         QVERIFY2(distinctColours(shot) > 1,
                  "Panel rendered a single flat colour (black-on-black / opacity-0 / z-order?)");
 
-        QStringList beforeClose;
-        for(int i = 0; i < model->count(); ++i) beforeClose.append(model->textAt(i));
+        QVERIFY(fixture.release());
+        expected.append(
+            QStringLiteral(
+                R"({"type":"turn_ended","request_id":"%1","turn_id":"t","outcome":"completed"})")
+                .arg(requestId));
+        QTRY_COMPARE(model->count(), expected.size());
         QTest::keyClick(window, Qt::Key_Escape);
         QVERIFY2(waitUntil([&] { return !panel->isVisible(); }, 3000),
                  "Panel did not close on Escape");
@@ -343,8 +358,8 @@ private slots:
                           3000));
         QCOMPARE(activatedSpy.count(), 2);
         QCOMPARE(window->findChild<ChatModel *>(), model);
-        QCOMPARE(model->count(), beforeClose.size());
-        for(int i = 0; i < beforeClose.size(); ++i) QCOMPARE(model->textAt(i), beforeClose[i]);
+        QCOMPARE(model->count(), expected.size());
+        for(int i = 0; i < expected.size(); ++i) QCOMPARE(model->textAt(i), expected[i]);
         QVERIFY(toggle->property("selected").toBool());
         QCOMPARE(accessibleName(toggle), QStringLiteral("Close chat"));
         QVERIFY(panel->findChildren<QTcpServer *>().isEmpty());
@@ -401,8 +416,8 @@ private slots:
 
     void sendDraft_data() {
         QTest::addColumn<QString>("scenario");
-        for(const auto *name: { "active_send", "ime", "ime_at_send", "pending_second", "restored",
-                                "timeout", "untouched" }) {
+        for(const auto *name: { "active_send", "ime", "ime_at_send", "pending_edited",
+                                "pending_second", "restored", "timeout", "untouched" }) {
             QTest::newRow(name) << QString::fromLatin1(name);
         }
     }
@@ -410,8 +425,6 @@ private slots:
     void sendDraft() {
         QFETCH(QString, scenario);
         const QString userItem = QStringLiteral(R"({"type":"user.message","content":"hi"})");
-        const auto envelope = QJsonDocument(QJsonObject{ { "item", userItem }, { "type", "item" } })
-                                  .toJson(QJsonDocument::Compact);
         FakeBridgeFixture fixture;
         const QJsonArray script{
             fixture.gate(QStringLiteral("ready")),
@@ -419,7 +432,7 @@ private slots:
             bridgeCommand("flush"),
             bridgeCommand("read"),
             fixture.gate(QStringLiteral("reply")),
-            bridgeCommand("line", QString::fromUtf8(envelope)),
+            bridgeCommand("line", itemEnvelope(userItem)),
             bridgeCommand(
                 "line",
                 QStringLiteral(
@@ -455,7 +468,10 @@ private slots:
             QTest::keyClick(scene.window, Qt::Key_Exclam);
             QCOMPARE(scene.input->property("text").toString(), QStringLiteral("hi!"));
             QTest::keyClick(scene.window, Qt::Key_Backspace);
-        } else if(scenario == QStringLiteral("pending_second")) {
+        } else if(scenario == QStringLiteral("pending_edited") ||
+                  scenario == QStringLiteral("pending_second")) {
+            if(scenario == QStringLiteral("pending_edited"))
+                QTest::keyClick(scene.window, Qt::Key_Exclam);
             QTest::keyClick(scene.window, Qt::Key_Return);
             QCOMPARE(model->count(), 1);
             QCOMPARE(model->textAt(0),
@@ -496,7 +512,9 @@ private slots:
         for(int i = 0; i < model->count(); ++i)
             hasUserItem = hasUserItem || model->textAt(i) == userItem;
         QVERIFY(hasUserItem);
-        if(scenario == QStringLiteral("restored") || scenario.startsWith("ime")) {
+        if(scenario == QStringLiteral("pending_edited")) {
+            QCOMPARE(scene.input->property("text").toString(), QStringLiteral("hi!"));
+        } else if(scenario == QStringLiteral("restored") || scenario.startsWith("ime")) {
             QCOMPARE(scene.input->property("text").toString(), QStringLiteral("hi"));
             if(scenario.startsWith("ime")) {
                 QCOMPARE(scene.input->property("preeditText").toString(), QStringLiteral("\u3042"));

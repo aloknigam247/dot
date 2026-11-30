@@ -30,14 +30,13 @@ const QString ended = QStringLiteral(
 const QString session =
     QStringLiteral(R"({"type":"session.start","data":{"sessionId":"sdk-session"}})");
 
-QString itemLine(const QString &item) {
-    return QString::fromUtf8(
-        QJsonDocument(QJsonObject{
-                          { QStringLiteral("item"), item },
-                          { QStringLiteral("source"), QStringLiteral("session") },
-                          { QStringLiteral("type"), QStringLiteral("item") },
-                      })
-            .toJson(QJsonDocument::Compact));
+QString itemLine(const QString &item, const QString &source = QStringLiteral("session")) {
+    return QString::fromUtf8(QJsonDocument(QJsonObject{
+                                               { QStringLiteral("item"), item },
+                                               { QStringLiteral("source"), source },
+                                               { QStringLiteral("type"), QStringLiteral("item") },
+                                           })
+                                 .toJson(QJsonDocument::Compact));
 }
 
 QJsonArray concat(QJsonArray head, const QJsonArray &tail) {
@@ -83,12 +82,20 @@ class TestChatBackend : public QObject {
     Q_OBJECT
 
 private slots:
+    void extraction_data() {
+        QTest::addColumn<QString>("source");
+        QTest::newRow("lifecycle") << QStringLiteral("lifecycle");
+        QTest::newRow("session") << QStringLiteral("session");
+    }
+
     void extraction() {
+        QFETCH(QString, source);
         const auto serialized =
             QStringLiteral("{\"type\":\"unknown.item\",\"new\":{\"text\":\"\\\"\\\\\\/\\u2028 "
                            "caf\\u00e9 \U0001f642\"}}")
                 .toUtf8();
-        const auto record = BridgeRecord::parse(itemLine(QString::fromUtf8(serialized)).toUtf8());
+        const auto record =
+            BridgeRecord::parse(itemLine(QString::fromUtf8(serialized), source).toUtf8());
         QCOMPARE(record.kind, BridgeRecord::Kind::Item);
         QCOMPARE(record.rowText.toUtf8(), serialized);
     }
@@ -105,7 +112,10 @@ private slots:
               BridgeRecord::Kind::CancelReply },
             { R"({"type":"cancel_rejected","request_id":"c","kind":"no_active_turn"})",
               BridgeRecord::Kind::CancelReply },
-            { R"({"type":"item","item":12})", BridgeRecord::Kind::Malformed },
+            { R"({"type":"item","item":12,"source":"session"})", BridgeRecord::Kind::Malformed },
+            { R"({"type":"item","item":"","source":"session"})", BridgeRecord::Kind::Malformed },
+            { R"({"type":"item","item":"{}"})", BridgeRecord::Kind::Malformed },
+            { R"({"type":"item","item":"{}","source":"other"})", BridgeRecord::Kind::Malformed },
             { R"({"type":"ready"})", BridgeRecord::Kind::IncompatibleReady },
             { R"({"type":"ready","cli":{"protocol":1}})", BridgeRecord::Kind::IncompatibleReady },
             { R"({"type":"ready","protocol":"1"})", BridgeRecord::Kind::IncompatibleReady },
@@ -118,12 +128,20 @@ private slots:
         for(qsizetype i = 0; i < cases.size(); ++i) {
             QTest::newRow(qPrintable(QString::number(i))) << cases[i].first << cases[i].second;
         }
+        for(const auto *outcome: { "aborted", "completed", "failed" }) {
+            const auto line =
+                resolved(ended, QStringLiteral("r"))
+                    .replace(QStringLiteral("completed"), QString::fromLatin1(outcome))
+                    .toUtf8();
+            QTest::newRow(outcome) << line << BridgeRecord::Kind::TurnEnded;
+        }
         for(const auto &type: { "send_accepted", "send_rejected", "turn_ended" }) {
             for(const auto &key: { "request_id", "turn_id" }) {
                 if(QByteArray(type) == "send_rejected" && QByteArray(key) == "turn_id") continue;
                 for(const QJsonValue &bad:
                     { QJsonValue(QJsonValue::Undefined), QJsonValue(""), QJsonValue(7) }) {
                     QJsonObject object{ { "type", type },
+                                        { "outcome", "completed" },
                                         { "request_id", "r" },
                                         { "turn_id", "t" } };
                     object.insert(QString::fromLatin1(key), bad);
@@ -244,7 +262,14 @@ private slots:
         }
     }
 
+    void turnCorrelation_data() {
+        QTest::addColumn<bool>("replay");
+        QTest::newRow("accepted") << false;
+        QTest::newRow("replayed_end") << true;
+    }
+
     void turnCorrelation() {
+        QFETCH(bool, replay);
         const QString busy = QStringLiteral(
             "dot: A send or turn is already in progress; restart dot if it never ends.");
         const QString future = QStringLiteral(R"({"type":"future","unknown":[1]})");
@@ -256,23 +281,24 @@ private slots:
         ChatModel model;
         ChatBackend backend;
         backend.setModel(&model);
-        QVERIFY(fixture.prepare(backend, {
-                                             bridgeCommand("line", ready),
-                                             bridgeCommand("flush"),
-                                             bridgeCommand("read"),
-                                             fixture.gate(),
-                                             bridgeCommand("line", future),
-                                             bridgeCommand("line", itemLine(user)),
-                                             bridgeCommand("line", accepted),
-                                             bridgeCommand("flush"),
-                                             fixture.gate(QStringLiteral("end")),
-                                             bridgeCommand("line", future),
-                                             bridgeCommand("line", ended),
-                                             bridgeCommand("flush"),
-                                             bridgeCommand("read"),
-                                             bridgeCommand("line", secondAcceptance),
-                                             bridgeCommand("flush"),
-                                         }));
+        QVERIFY(
+            fixture.prepare(backend, {
+                                         bridgeCommand("line", ready),
+                                         bridgeCommand("flush"),
+                                         bridgeCommand("read"),
+                                         fixture.gate(),
+                                         bridgeCommand("line", future),
+                                         bridgeCommand("line", itemLine(user)),
+                                         bridgeCommand("line", accepted),
+                                         bridgeCommand("flush"),
+                                         fixture.gate(QStringLiteral("end")),
+                                         bridgeCommand("line", future),
+                                         bridgeCommand("line", ended),
+                                         bridgeCommand("flush"),
+                                         bridgeCommand("read"),
+                                         bridgeCommand("line", replay ? ended : secondAcceptance),
+                                         bridgeCommand("flush"),
+                                     }));
         QSignalSpy acceptedSpy(&backend, &ChatBackend::sendAccepted);
         QVERIFY(backend.send(QStringLiteral("hello")));
         QTRY_COMPARE(fixture.entries(QStringLiteral("request")).size(), 1);
@@ -294,9 +320,24 @@ private slots:
         verifyRows(model, expected);
         backend.setAcceptTimeoutMs(1000);
         QVERIFY(backend.send(QStringLiteral("again")));
-        QTRY_COMPARE(acceptedSpy.count(), 2);
+        QTRY_COMPARE(fixture.entries(QStringLiteral("request")).size(), 2);
         const auto secondId = fixture.requestId(1);
         QVERIFY(secondId != id && !secondId.isEmpty());
+        if(replay) {
+            expected.append(
+                { resolved(ended, id),
+                  QStringLiteral(
+                      "dot: Bridge reply does not match the pending request or active turn.") });
+            QTRY_COMPARE(model.count(), expected.size());
+            verifyRows(model, expected);
+            QCOMPARE(acceptedSpy.count(), 1);
+            QVERIFY(!backend.send(QStringLiteral("after replay")));
+            QCOMPARE(
+                model.textAt(model.count() - 1),
+                QStringLiteral("dot: Bridge connection is closed; restart dot to send again."));
+            return;
+        }
+        QTRY_COMPARE(acceptedSpy.count(), 2);
         // Acceptance must cancel the deadline, so an active turn outlives it.
         QTest::qWait(1500);
         expected.append(
@@ -304,6 +345,40 @@ private slots:
         verifyRows(model, expected);
         QCOMPARE(fixture.entries(QStringLiteral("pid")).size(), 1);
         QCOMPARE(fixture.entries(QStringLiteral("request")).size(), 2);
+    }
+
+    void queuedReply_data() {
+        QTest::addColumn<QString>("reply");
+        QTest::newRow("accepted") << QStringLiteral(
+            R"({"type":"send_accepted","request_id":"2","turn_id":"turn-2"})");
+        QTest::newRow("rejected") << QStringLiteral(
+            R"({"type":"send_rejected","request_id":"2","kind":"turn_active"})");
+    }
+
+    void queuedReply() {
+        QFETCH(QString, reply);
+        FakeBridgeFixture fixture;
+        ChatModel model;
+        ChatBackend backend;
+        backend.setModel(&model);
+        QVERIFY(fixture.prepare(backend, { bridgeCommand("line", ready), bridgeCommand("flush"),
+                                           bridgeCommand("read"), bridgeCommand("line", accepted),
+                                           bridgeCommand("line", ended),
+                                           bridgeCommand("line", reply), bridgeCommand("flush") }));
+        // Queue the follow-up while the premature reply is being displayed, before its deferred
+        // write can run.
+        connect(&model, &ChatModel::countChanged, &backend, [&] {
+            if(model.textAt(model.count() - 1) == reply)
+                QVERIFY(backend.send(QStringLiteral("second")));
+        });
+        QSignalSpy acceptedSpy(&backend, &ChatBackend::sendAccepted);
+        QVERIFY(backend.send(QStringLiteral("first")));
+        QTRY_COMPARE(
+            model.textAt(model.count() - 1),
+            QStringLiteral("dot: Bridge reply does not match the pending request or active turn."));
+        QTRY_COMPARE(fixture.entries(QStringLiteral("eof_bytes")), QJsonArray{ 0 });
+        QCOMPARE(fixture.entries(QStringLiteral("request")).size(), 1);
+        QCOMPARE(acceptedSpy.count(), 1);
     }
 
     void startupErrorBeforeExit() {
@@ -515,6 +590,13 @@ private slots:
         QTest::newRow("late_ready") << output(ready) << outOfSequence;
         QTest::newRow("malformed")
             << output(QStringLiteral("bad")) << QStringLiteral("dot: Malformed bridge output.");
+        QTest::newRow("outcome_missing")
+            << output(QStringLiteral(
+                   R"({"type":"turn_ended","request_id":"{request_id_1}","turn_id":"turn-1"})"))
+            << QStringLiteral("dot: Malformed bridge output.");
+        QTest::newRow("outcome_unknown")
+            << output(QString(ended).replace(QStringLiteral("completed"), QStringLiteral("other")))
+            << QStringLiteral("dot: Malformed bridge output.");
         QTest::newRow("reply_accepted") << output(accepted) << mismatch;
         QTest::newRow("reply_rejected")
             << output(QStringLiteral(
