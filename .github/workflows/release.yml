@@ -63,6 +63,11 @@ jobs:
       contents: write
     runs-on: windows-latest
     steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
       - uses: actions/download-artifact@v8
         with:
           name: dot-${{ needs.package.outputs.version }}-win-x64
@@ -77,11 +82,23 @@ jobs:
           $archive = Join-Path $PWD "release\dot-$env:RELEASE_VERSION-win-x64.zip"
           $sha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
           if ($sha256 -cne $env:RELEASE_SHA256) { throw "The downloaded release artifact has changed." }
-          $changelog = "https://github.com/$env:GITHUB_REPOSITORY/blob/$env:RELEASE_TAG/desktop/CHANGELOG.md"
+          $changelog = Get-Content -LiteralPath "desktop/CHANGELOG.md" -Raw -Encoding utf8 -ErrorAction Stop
+          $escaped = [regex]::Escape($env:RELEASE_VERSION)
+          $sections = @($changelog -csplit '(?m)(?=^##(?:[ \t]|\r?$))' -cmatch "^##[ \t]+\[?$escaped(?![\w.+-])")
+          if ($sections.Count -ne 1) {
+            throw "Expected one desktop changelog entry for $env:RELEASE_VERSION; found $($sections.Count)."
+          }
+          $entry = $sections[0].TrimEnd("`r", "`n")
+          $heading = "(?:$escaped|\[$escaped\]\([^\s()]+\))"
+          if ($entry -cnotmatch "^## $heading \(\d{4}-\d{2}-\d{2}\)[ \t]*\r?\n\s*\S") {
+            throw "Malformed or empty desktop changelog entry for $env:RELEASE_VERSION."
+          }
+          $notesFile = Join-Path $env:RUNNER_TEMP "$([guid]::NewGuid()).md"
           $notes = "Portable Windows x64 build. Extract the ZIP and run bin\dot.exe with Neovim nightly on PATH.`n`n" +
-            "Changelog: $changelog`n`nSHA-256: $sha256"
+            "$entry`n`nSHA-256: $sha256"
+          Set-Content -LiteralPath $notesFile -Encoding utf8 -ErrorAction Stop -Value $notes
           gh release create $env:RELEASE_TAG $archive --repo $env:GITHUB_REPOSITORY --verify-tag --draft `
-            --title "dot $env:RELEASE_VERSION" --notes $notes
+            --title "dot $env:RELEASE_VERSION" --notes-file $notesFile
           if ($LASTEXITCODE -ne 0) { throw "Creating the draft or uploading the ZIP failed; inspect the draft." }
           gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --draft=false
           if ($LASTEXITCODE -ne 0) { throw "Publishing the verified draft failed." }
