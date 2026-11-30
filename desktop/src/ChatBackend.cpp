@@ -174,7 +174,6 @@ void ChatBackend::failConnection(const QString &reason) {
               (tail.isEmpty() ? QString() : QStringLiteral("\n") + tail));
     settlePending(false);
     clearActiveTurn();
-    m_requestLine.clear();
     if(m_process && m_process->state() != QProcess::NotRunning) {
         m_process->closeWriteChannel();
         m_deadline.start(m_retireTimeoutMs);

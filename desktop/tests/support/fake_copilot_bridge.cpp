@@ -30,11 +30,8 @@ int main(int argc, char **argv) {
 #endif
     QByteArray buffered;
     QStringList requestIds;
-    const QDir bundle(QCoreApplication::applicationDirPath());
-    QFile script(qEnvironmentVariable("DOT_FAKE_BRIDGE_SCRIPT",
-                                      bundle.filePath(QStringLiteral("script.json"))));
-    QFile log(
-        qEnvironmentVariable("DOT_FAKE_BRIDGE_LOG", bundle.filePath(QStringLiteral("log.jsonl"))));
+    QFile script(qEnvironmentVariable("DOT_FAKE_BRIDGE_SCRIPT"));
+    QFile log(qEnvironmentVariable("DOT_FAKE_BRIDGE_LOG"));
     if(!script.open(QIODevice::ReadOnly) || !log.open(QIODevice::WriteOnly | QIODevice::Append)) {
         qCritical("fake bridge: cannot open script or log");
         return 2;
