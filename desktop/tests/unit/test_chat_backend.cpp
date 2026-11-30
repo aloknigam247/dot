@@ -162,9 +162,8 @@ private slots:
 
     void emptyDraftAndWorkingDirectory() {
         FakeBridgeFixture fixture;
-        ChatModel model;
         ChatBackend backend;
-        backend.setModel(&model);
+        auto &model = *backend.model();
         QVERIFY(fixture.prepare(backend, { bridgeCommand("line", ready), bridgeCommand("flush"),
                                            bridgeCommand("read") }));
         QSignalSpy acceptedSpy(&backend, &ChatBackend::sendAccepted);
@@ -177,38 +176,6 @@ private slots:
         QVERIFY(backend.send(QStringLiteral("hello")));
         QTRY_COMPARE(fixture.entries(QStringLiteral("request")).size(), 1);
         QCOMPARE(fixture.entries(QStringLiteral("cwd")).first().toString(), QDir::currentPath());
-    }
-
-    void modelLifetime() {
-        FakeBridgeFixture fixture;
-        ChatBackend backend;
-        QSignalSpy modelSpy(&backend, &ChatBackend::modelChanged);
-        QTest::ignoreMessage(QtWarningMsg, "ChatBackend: cannot send without a transcript model");
-        QVERIFY(!backend.send(QStringLiteral("hello")));
-        QVERIFY(backend.findChildren<QProcess *>().isEmpty());
-        auto previous = std::make_unique<ChatModel>();
-        auto model = std::make_unique<ChatModel>();
-        backend.setModel(previous.get());
-        backend.setModel(previous.get());
-        QCOMPARE(modelSpy.count(), 1);
-        backend.setModel(model.get());
-        previous.reset();
-        QCOMPARE(backend.model(), model.get());
-        QCOMPARE(modelSpy.count(), 2);
-        QVERIFY(fixture.prepare(backend, { bridgeCommand("line", ready), bridgeCommand("flush"),
-                                           bridgeCommand("read"), bridgeCommand("line", accepted),
-                                           bridgeCommand("flush"), fixture.gate(),
-                                           QJsonObject{ { "op", "exit" }, { "code", 0 } } }));
-        QSignalSpy acceptedSpy(&backend, &ChatBackend::sendAccepted);
-        QVERIFY(backend.send(QStringLiteral("hello")));
-        QTRY_COMPARE(acceptedSpy.count(), 1);
-        model.reset();
-        QCOMPARE(backend.model(), nullptr);
-        QCOMPARE(modelSpy.count(), 3);
-        QTest::ignoreMessage(QtWarningMsg,
-                             "ChatBackend: no transcript model: dot: Bridge exited with code 0.");
-        QVERIFY(fixture.release());
-        QTRY_COMPARE(backend.findChild<QProcess *>()->state(), QProcess::NotRunning);
     }
 
     void handshake_data() {
@@ -224,9 +191,8 @@ private slots:
         QFETCH(bool, compatible);
         const QString prompt = QStringLiteral("quoted \"text\" \\ caf\u00e9 \U0001f642");
         FakeBridgeFixture fixture;
-        ChatModel model;
         ChatBackend backend;
-        backend.setModel(&model);
+        auto &model = *backend.model();
         QJsonArray script{ fixture.gate(), bridgeCommand("probe"), bridgeCommand("line", line),
                            bridgeCommand("flush") };
         if(compatible) {
@@ -278,9 +244,8 @@ private slots:
         const QString user =
             QStringLiteral(R"({"type":"user.message","data":{"content":"hello"}})");
         FakeBridgeFixture fixture;
-        ChatModel model;
         ChatBackend backend;
-        backend.setModel(&model);
+        auto &model = *backend.model();
         QVERIFY(
             fixture.prepare(backend, {
                                          bridgeCommand("line", ready),
@@ -358,9 +323,8 @@ private slots:
     void queuedReply() {
         QFETCH(QString, reply);
         FakeBridgeFixture fixture;
-        ChatModel model;
         ChatBackend backend;
-        backend.setModel(&model);
+        auto &model = *backend.model();
         QVERIFY(fixture.prepare(backend, { bridgeCommand("line", ready), bridgeCommand("flush"),
                                            bridgeCommand("read"), bridgeCommand("line", accepted),
                                            bridgeCommand("line", ended),
@@ -385,9 +349,8 @@ private slots:
         const QString error =
             QStringLiteral(R"({"type":"error","kind":"session_start_failed","message":"failed"})");
         FakeBridgeFixture fixture;
-        ChatModel model;
         ChatBackend backend;
-        backend.setModel(&model);
+        auto &model = *backend.model();
         QVERIFY(fixture.prepare(
             backend, { bridgeCommand("line", error), bridgeCommand("flush"), fixture.gate() }));
         backend.setReadyTimeoutMs(20000);
@@ -534,9 +497,8 @@ private slots:
     void pendingFailures() {
         QFETCH(PendingFailure, failure);
         FakeBridgeFixture fixture;
-        ChatModel model;
         ChatBackend backend;
-        backend.setModel(&model);
+        auto &model = *backend.model();
         QVERIFY(fixture.prepare(backend, failure.script));
         if(!failure.program.isEmpty())
             backend.setBridgeProgram(fixture.dir.filePath(failure.program));
@@ -616,9 +578,8 @@ private slots:
         QFETCH(QJsonArray, tail);
         QFETCH(QString, reason);
         FakeBridgeFixture fixture;
-        ChatModel model;
         ChatBackend backend;
-        backend.setModel(&model);
+        auto &model = *backend.model();
         QVERIFY(fixture.prepare(
             backend,
             concat({ bridgeCommand("line", ready), bridgeCommand("flush"), bridgeCommand("read"),
@@ -640,9 +601,8 @@ private slots:
 
     void writeFailure() {
         FakeBridgeFixture fixture;
-        ChatModel model;
         ChatBackend backend;
-        backend.setModel(&model);
+        auto &model = *backend.model();
         QVERIFY(fixture.prepare(backend, { bridgeCommand("line", ready), bridgeCommand("flush"),
                                            bridgeCommand("read"), bridgeCommand("line", accepted),
                                            bridgeCommand("line", ended), bridgeCommand("flush"),
@@ -664,9 +624,8 @@ private slots:
 
     void gracefulRetirement() {
         FakeBridgeFixture fixture;
-        ChatModel model;
         ChatBackend backend;
-        backend.setModel(&model);
+        auto &model = *backend.model();
         QVERIFY(fixture.prepare(backend, { bridgeCommand("line", ready), bridgeCommand("flush"),
                                            bridgeCommand("read"), bridgeCommand("drain"),
                                            QJsonObject{ { "op", "sleep" }, { "ms", 300 } },
@@ -685,18 +644,14 @@ private slots:
 
     void gracefulDestruction() {
         FakeBridgeFixture fixture;
-        ChatModel model;
         auto backend = std::make_unique<ChatBackend>();
-        backend->setModel(&model);
         QVERIFY(fixture.prepare(*backend, { bridgeCommand("line", ready), bridgeCommand("flush"),
                                             bridgeCommand("read"), bridgeCommand("line", accepted),
                                             bridgeCommand("flush") }));
         QSignalSpy acceptedSpy(backend.get(), &ChatBackend::sendAccepted);
         QVERIFY(backend->send(QStringLiteral("hello")));
         QTRY_COMPARE(acceptedSpy.count(), 1);
-        const auto count = model.count();
         backend.reset();
-        QCOMPARE(model.count(), count);
         // The fixture's final drain logs only after EOF, so a bridge killed first leaves no entry.
         const auto eof = fixture.entries(QStringLiteral("eof_bytes"));
         QCOMPARE(eof.size(), 1);
@@ -722,9 +677,8 @@ private slots:
             script.append(bridgeCommand("flush"));
         }
         script.append(QJsonObject{ { "op", "sleep" }, { "ms", 30000 } });
-        ChatModel model;
         auto backend = std::make_unique<ChatBackend>();
-        backend->setModel(&model);
+        auto &model = *backend->model();
         QVERIFY(fixture.prepare(*backend, script));
         backend->setReadyTimeoutMs(2000);
         backend->setRetireTimeoutMs(2000);
@@ -773,9 +727,8 @@ private slots:
                 "line", itemLine(QStringLiteral(R"({"type":"delta","index":%1})").arg(i))));
         }
         script.append(bridgeCommand("flush"));
-        ChatModel model;
         ChatBackend backend;
-        backend.setModel(&model);
+        auto &model = *backend.model();
         QVERIFY(fixture.prepare(backend, script));
         QVERIFY(backend.send(QStringLiteral("burst")));
         QTRY_COMPARE(model.count(), 2);

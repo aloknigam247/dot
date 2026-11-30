@@ -4,8 +4,8 @@
 
 | Component | Role |
 | --- | --- |
-| [ChatPanel.qml](../../desktop/qml/ChatPanel.qml) | Owns `ChatModel` and `ChatBackend`; tracks draft edits after a send |
-| [ChatBackend](../../desktop/src/ChatBackend.cpp) | Owns the bridge process, request correlation, deadlines, and process lifetime |
+| [ChatPanel.qml](../../desktop/qml/ChatPanel.qml) | Owns `ChatBackend`; tracks draft edits after a send |
+| [ChatBackend](../../desktop/src/ChatBackend.cpp) | Owns the transcript model, bridge process, request correlation, deadlines, and process lifetime |
 | [BridgeProtocol](../../desktop/src/BridgeProtocol.cpp) | Classifies each stdout line as a record |
 | [ChatModel](../../desktop/src/ChatModel.cpp) | Passive transcript; the backend appends one `system` row per record |
 

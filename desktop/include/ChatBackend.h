@@ -6,7 +6,6 @@
 #include "DotMacros.h"
 
 #include <QObject>
-#include <QPointer>
 #include <QProcess>
 #include <qqmlregistration.h>
 #include <QTimer>
@@ -17,7 +16,7 @@ class ChatBackend : public QObject {
     Q_OBJECT
     QML_ELEMENT
 
-    Q_PROPERTY(ChatModel *model READ model WRITE setModel NOTIFY modelChanged)
+    Q_PROPERTY(ChatModel *model READ model CONSTANT)
 
 public:
     explicit ChatBackend(QObject *parent = nullptr);
@@ -28,14 +27,12 @@ public:
 
     void setAcceptTimeoutMs(int milliseconds) { m_acceptTimeoutMs = milliseconds; }
     void setBridgeProgram(const QString &program) { m_bridgeProgram = program; }
-    void setModel(ChatModel *model);
     void setReadyTimeoutMs(int milliseconds) { m_readyTimeoutMs = milliseconds; }
     void setRetireTimeoutMs(int milliseconds) { m_retireTimeoutMs = milliseconds; }
 
     Q_INVOKABLE bool send(const QString &prompt);
 
 signals:
-    void modelChanged();
     void sendAccepted();
 
 private:
@@ -65,7 +62,7 @@ private:
 #ifdef Q_OS_WIN
     void *m_job = nullptr;
 #endif
-    QPointer<ChatModel> m_model;
+    ChatModel *m_model = new ChatModel(this);
     QProcess *m_process = nullptr;
     // The bridge bounds each startup step itself; this only catches a hung bridge.
     int m_readyTimeoutMs = 300000;

@@ -2,9 +2,9 @@ import QtQuick
 import Dot 1.0
 
 // Dockable chat panel. Long-lived item (never a Repeater delegate) so its
-// focus, the ChatModel and ChatBackend instances, and per-delegate state
-// survive nvim window churn. Owns one ChatModel and one ChatBackend (creatable
-// QML_ELEMENTs). Focus-handoff protocol:
+// focus, the ChatBackend instance and its transcript model, and per-delegate
+// state survive nvim window churn. Owns one ChatBackend (creatable
+// QML_ELEMENT). Focus-handoff protocol:
 // open() takes focus for the input; requestClose() emits closed() so the host
 // (Main.qml) can hand focus back to the long-lived baseGrid — otherwise
 // keystrokes would stop reaching nvim.
@@ -20,7 +20,7 @@ Rectangle {
     readonly property ColorPalette colors: $connector.colorPalette
 
     // Public surface for bindings and tests.
-    property alias model: chatModel
+    property alias model: chatBackend.model
     property alias inputField: input
 
     required property DesktopMetrics metrics
@@ -47,11 +47,8 @@ Rectangle {
             draftEdited = input.inputMethodComposing
     }
 
-    ChatModel { id: chatModel }
-
     ChatBackend {
         id: chatBackend
-        model: chatModel
 
         onSendAccepted: {
             if (!panel.draftEdited)
@@ -68,7 +65,7 @@ Rectangle {
             objectName: "chatTranscript"
             width: parent.width
             height: Math.max(0, parent.height - inputRow.height)
-            model: chatModel
+            model: chatBackend.model
             clip: true
             spacing: 6
             topMargin: 6

@@ -39,20 +39,8 @@ ChatBackend::~ChatBackend() {
     if(m_process->state() != QProcess::NotRunning) m_process->waitForFinished(500);
 }
 
-void ChatBackend::setModel(ChatModel *model) {
-    if(m_model == model) return;
-    if(m_model) disconnect(m_model, &QObject::destroyed, this, nullptr);
-    m_model = model;
-    if(m_model) connect(m_model, &QObject::destroyed, this, &ChatBackend::modelChanged);
-    emit modelChanged();
-}
-
 bool ChatBackend::send(const QString &prompt) {
     if(prompt.isEmpty()) return false;
-    if(!m_model) {
-        qWarning("ChatBackend: cannot send without a transcript model");
-        return false;
-    }
     if(m_state != State::Idle && m_state != State::Ready) {
         appendRow(m_state == State::Failed
                       ? tr("dot: Bridge connection is closed; restart dot to send again.")
@@ -81,8 +69,7 @@ bool ChatBackend::send(const QString &prompt) {
 }
 
 void ChatBackend::appendRow(const QString &text) {
-    if(m_model) m_model->appendBlock(QStringLiteral("system"), text);
-    else qWarning().noquote() << "ChatBackend: no transcript model:" << text;
+    m_model->appendBlock(QStringLiteral("system"), text);
 }
 
 void ChatBackend::closeJob() {
