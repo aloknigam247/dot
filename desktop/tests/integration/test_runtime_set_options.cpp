@@ -117,22 +117,41 @@ private slots:
                                         fontMetricsOracle(*grid, conn.linespace(), oldDpr), oldDpr);
         QTest::mouseClick(window, Qt::LeftButton, {}, sceneRect(toggle).center().toPoint());
         QTRY_COMPARE(liveCells(conn), initial.cells);
+        auto *handle = window->findChild<QQuickItem *>(QStringLiteral("chatResizeHandle"));
+        auto *metrics = window->findChild<QQuickItem *>(QStringLiteral("shell"))
+                            ->property("metrics")
+                            .value<QObject *>();
+        auto *panel = window->findChild<QQuickItem *>(QStringLiteral("chatPanel"));
+        QVERIFY2(handle, "chatResizeHandle not found in scene");
+        QVERIFY(metrics && panel);
+        const qreal preference = metrics->property("preferredChatWidth").toReal();
+        const QPoint grip(qRound(sceneRect(handle).center().x()),
+                          qRound(sceneRect(panel).center().y()));
+        QTest::mousePress(window, Qt::LeftButton, {}, grip);
+        QVERIFY(handle->property("pressed").toBool());
         QSignalSpy fontSpy(grid, &GridItem::fontChanged);
         QSignalSpy resizeSpy(conn.resizeCoalescer(), &ResizeCoalescer::resizeRequested);
         auto *screen = window->screen();
         const auto restore = qScopeGuard([&] { QHighDpiScaling::setScreenFactor(screen, oldDpr); });
         constexpr qreal dpr = 1.25;
+        QVERIFY(handle->property("pressed").toBool());
+        QCOMPARE(window->mouseGrabberItem(), handle);
         QHighDpiScaling::setScreenFactor(screen, dpr);
         QWindowSystemInterface::handleWindowDevicePixelRatioChanged<
             QWindowSystemInterface::SynchronousDelivery>(window);
         QWindowSystemInterface::flushWindowSystemEvents();
         const QRect logical = window->geometry();
-        QVERIFY(logical.width() >= 720);
         deliverPlatformGeometry(window, logical);
         QCOMPARE(window->devicePixelRatio(), dpr);
         QCOMPARE(grid->metricsDpr(), dpr);
         QVERIFY(!fontSpy.isEmpty());
         const auto cm = fontMetricsOracle(*grid, conn.linespace(), dpr);
+        QVERIFY(logical.width() >= pairMinimumWidthOracle(cm, dpr));
+        QTRY_VERIFY(!handle->property("pressed").toBool());
+        QCOMPARE(window->mouseGrabberItem(), nullptr);
+        QTest::mouseMove(window, grip - QPoint(qCeil(3 * cm.cellWidth), 0));
+        QTest::mouseRelease(window, Qt::LeftButton, {}, grip - QPoint(qCeil(3 * cm.cellWidth), 0));
+        QCOMPARE(metrics->property("preferredChatWidth").toReal(), preference);
         const auto expected = paneOracle(logical.size(), true, cm, dpr);
         QVERIFY(initial.cells != expected.cells);
         QTRY_COMPARE(liveCells(conn), expected.cells);
@@ -146,8 +165,10 @@ private slots:
 
         const QSize small(15, 10);
         const QSize inverse = windowSizeOracle(small.width(), small.height(), true, cm, dpr);
+        const QSize editorOnly = windowSizeOracle(small.width(), small.height(), false, cm, dpr);
         QVERIFY(small != expected.cells);
-        QVERIFY(windowSizeOracle(small.width(), small.height(), false, cm, dpr).width() < 360);
+        QVERIFY(editorOnly.width() < 360);
+        QVERIFY(inverse.width() != 2 * editorOnly.width());
         resizeSpy.clear();
         conn.command(
             QStringLiteral("set columns=%1 lines=%2").arg(small.width()).arg(small.height()));
@@ -158,6 +179,19 @@ private slots:
         checkNoResizeEcho(conn);
         QCOMPARE(resizeSpy.count(), 0);
         QCOMPARE(liveCells(conn), small);
+
+        const QPointF fresh(sceneRect(handle).center().x(), sceneRect(panel).center().y());
+        const qreal boundary = sceneRect(panel).x();
+        const qreal middle =
+            gridOriginOracle(cm, dpr).x() + 10 + (small.width() - 0.5) * cm.cellWidth;
+        const QPoint target = (fresh + QPointF(middle - boundary, 0)).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, {}, fresh.toPoint());
+        QVERIFY(handle->property("pressed").toBool());
+        QTest::mouseMove(window, target);
+        QTest::mouseRelease(window, Qt::LeftButton, {}, target);
+        QTRY_COMPARE(liveCells(conn), QSize(small.width() - 1, small.height()));
+        QCOMPARE(window->width() - sceneRect(panel).x(),
+                 qreal(window->width() - extentOracle(small.width() - 1, cm, dpr)));
     }
 
     void guifontPropagatesThroughQmlScene() {

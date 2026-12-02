@@ -6,13 +6,17 @@ QtObject {
 
     readonly property real cellBaseline: grid.cellBaseline
     readonly property real cellWidth: grid.cellWidth
+    readonly property int chatMinimumAllocation: Math.ceil(12 * cellWidth + frameGap + 2 * textInset)
     readonly property real cornerRadius: 4
     readonly property real cursorCornerRadius: 2
+    readonly property int editorMinimumExtent: editorExtent(12)
     readonly property real frameGap: 4
     readonly property real iconSize: textFont.pixelSize * 6 / 7
     readonly property real nestedGap: 2
     readonly property real padding: 4
+    readonly property int pairMinimumWidth: editorMinimumExtent + chatMinimumAllocation
     readonly property real paneCornerRadius: 6
+    property real preferredChatWidth: 360
     readonly property real rowHeight: grid.cellHeight
     readonly property font textFont: grid.textFont
     readonly property real textInset: nestedGap + padding
@@ -28,12 +32,25 @@ QtObject {
         return Qt.point(Math.ceil(inset * dpr) / dpr, Math.ceil((inset + bandHeight()) * dpr) / dpr)
     }
 
+    function editorExtent(cols: int): int {
+        return Math.ceil(cols * grid.cellWidth + gridOrigin().x + frameGap + textInset)
+    }
+
     function chatAllocation(windowWidth: real, chatVisible: bool): int {
-        return chatVisible ? Math.min(360, Math.floor(windowWidth / 2)) : 0
+        if (!chatVisible || windowWidth < pairMinimumWidth)
+            return 0
+        const preferred = Math.min(preferredChatWidth, windowWidth - editorMinimumExtent)
+        return Math.round(Math.max(chatMinimumAllocation, preferred))
+    }
+
+    function chatAllocationForEditorColumns(windowWidth: real, cols: int): int {
+        return windowWidth - editorExtent(cols)
     }
 
     function windowWidthForPaneExtent(extent: int, chatVisible: bool): int {
-        return chatVisible ? extent + Math.min(360, extent) : extent
+        if (!chatVisible)
+            return extent
+        return Math.max(extent, editorMinimumExtent) + Math.round(Math.max(preferredChatWidth, chatMinimumAllocation))
     }
 
     function editorPaneRect(windowWidth: real, windowHeight: real, chatVisible: bool): rect {
@@ -63,11 +80,8 @@ QtObject {
     }
 
     function windowSizeForGrid(cols: int, rows: int, chatVisible: bool): size {
-        const inset = frameGap + textInset
-        const origin = gridOrigin()
-        const extent = Math.ceil(cols * grid.cellWidth + origin.x + inset)
-        return Qt.size(windowWidthForPaneExtent(extent, chatVisible),
-                       Math.ceil(rows * grid.cellHeight + origin.y + inset))
+        return Qt.size(windowWidthForPaneExtent(editorExtent(cols), chatVisible),
+                       Math.ceil(rows * grid.cellHeight + gridOrigin().y + frameGap + textInset))
     }
 
     Component.onCompleted: {

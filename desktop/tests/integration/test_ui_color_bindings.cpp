@@ -7,6 +7,7 @@
 #include "GridItem.h"
 #include "IntegrationHelpers.h"
 #include "support/ColorHelpers.h"
+#include "support/PaneGeometryOracle.h"
 #include "WindowChrome.h"
 
 #include <array>
@@ -641,7 +642,26 @@ end)
         QVERIFY(ui.defineColors());
         auto *colors = ui.conn.colorPalette();
         auto *shell = ui.window->findChild<QQuickItem *>(QStringLiteral("shell"));
+        auto *handle = ui.window->findChild<QQuickItem *>(QStringLiteral("chatResizeHandle"));
         QVERIFY(shell);
+        QVERIFY2(handle, "chatResizeHandle not found in scene");
+        auto *metrics = shell->property("metrics").value<QObject *>();
+        QVERIFY(metrics);
+        const auto chatWidth = [&] { return ui.window->width() - sceneRect(ui.panel).x(); };
+        const auto gripUnavailable = [&] {
+            return !handle->isVisible() && !handle->property("enabled").toBool() &&
+                   !handle->property("pressed").toBool() && !ui.window->mouseGrabberItem();
+        };
+        const qreal preference = metrics->property("preferredChatWidth").toReal();
+        const qreal allocation = chatWidth();
+        const QPoint grip(qRound(sceneRect(handle).center().x()),
+                          qRound(sceneRect(ui.panel).center().y()));
+        const QPoint stale = grip - QPoint(40, 0);
+        QTest::keyClick(ui.window, Qt::Key_D);
+        QCOMPARE(ui.input->property("text").toString(), QStringLiteral("d"));
+        QVERIFY(handle->isVisible() && handle->property("enabled").toBool());
+        QTest::mousePress(ui.window, Qt::LeftButton, {}, grip);
+        QVERIFY(handle->property("pressed").toBool());
         const QColor oldForeground = ui.input->property("color").value<QColor>();
         QVERIFY(redrawEvent(ui.conn, "default_colors_set", [](auto &pk) {
             pk.pack_array(5);
@@ -660,6 +680,8 @@ end)
         QVERIFY(redrawEvent(ui.conn, "flush", [](auto &pk) { pk.pack_array(0); }));
 
         QVERIFY(!colors->paneValid());
+        QVERIFY(gripUnavailable());
+        QVERIFY(ui.panel->isVisible());
         QCOMPARE(ui.editorPane->opacity(), qreal(0));
         QCOMPARE(ui.panel->opacity(), qreal(0));
         QCOMPARE(shell->opacity(), qreal(0));
@@ -672,7 +694,7 @@ end)
         QTest::keyClick(ui.window, Qt::Key_X);
         QTest::keyClick(ui.window, Qt::Key_Return);
         QVERIFY(!backend->findChild<QProcess *>());
-        QCOMPARE(ui.input->property("text").toString(), QStringLiteral("x"));
+        QCOMPARE(ui.input->property("text").toString(), QStringLiteral("dx"));
         QCOMPARE(ui.window->activeFocusItem(), ui.input);
         QCOMPARE(colors->resolutionErrors(),
                  QStringList{ QStringLiteral("pane: missing foreground") });
@@ -681,6 +703,40 @@ end)
         QCOMPARE(ui.editorPane->opacity(), qreal(1));
         QCOMPARE(shell->opacity(), qreal(1));
         QCOMPARE(ui.input->property("color").value<QColor>(), QColor("#b5e3c9"));
+        QCOMPARE(ui.window->activeFocusItem(), ui.input);
+        QTRY_VERIFY(handle->isVisible() && handle->property("enabled").toBool());
+        QVERIFY(!handle->property("pressed").toBool());
+        QTest::mouseMove(ui.window, stale);
+        QTest::mouseRelease(ui.window, Qt::LeftButton, {}, stale);
+        QCOMPARE(metrics->property("preferredChatWidth").toReal(), preference);
+        QCOMPARE(chatWidth(), allocation);
+        QVERIFY(ui.panel->isVisible());
+        QCOMPARE(ui.input->property("text").toString(), QStringLiteral("dx"));
+        QCOMPARE(ui.window->activeFocusItem(), ui.input);
+
+        QTest::mousePress(ui.window, Qt::LeftButton, {}, grip);
+        QVERIFY(handle->property("pressed").toBool());
+        colors->stageChromeSnapshot(msgpack::object{});
+        QTest::ignoreMessage(
+            QtCriticalMsg, "ColorPalette: chrome: invalid snapshot: expected background and roles");
+        QVERIFY(redrawEvent(ui.conn, "flush", [](auto &pk) { pk.pack_array(0); }));
+        QVERIFY(colors->paneValid());
+        QVERIFY(!colors->chromeValid());
+        QVERIFY(gripUnavailable());
+        QVERIFY(ui.panel->isVisible());
+        QCOMPARE(ui.input->property("text").toString(), QStringLiteral("dx"));
+        QCOMPARE(ui.window->activeFocusItem(), ui.input);
+        QCOMPARE(metrics->property("preferredChatWidth").toReal(), preference);
+        ui.conn.command(QStringLiteral("doautocmd ColorScheme"));
+        QTRY_VERIFY(colors->chromeValid());
+        QTRY_VERIFY(handle->isVisible() && handle->property("enabled").toBool());
+        QVERIFY(!handle->property("pressed").toBool());
+        QTest::mouseMove(ui.window, stale);
+        QTest::mouseRelease(ui.window, Qt::LeftButton, {}, stale);
+        QCOMPARE(metrics->property("preferredChatWidth").toReal(), preference);
+        QCOMPARE(chatWidth(), allocation);
+        QVERIFY(ui.panel->isVisible());
+        QCOMPARE(ui.input->property("text").toString(), QStringLiteral("dx"));
         QCOMPARE(ui.window->activeFocusItem(), ui.input);
     }
 

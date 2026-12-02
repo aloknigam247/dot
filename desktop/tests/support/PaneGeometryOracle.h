@@ -16,6 +16,7 @@ struct PaneOracle {
     QSize cells;
     QRectF chatPane;
     QRectF chatToggle;
+    bool chatVisible;
     QRectF editorPane;
     QRectF grid;
 };
@@ -29,9 +30,28 @@ inline QPointF gridOriginOracle(const CellMetrics &metrics, qreal dpr) {
     return { qCeil(10 * dpr) / dpr, qCeil((10 + metrics.cellHeight + 8) * dpr) / dpr };
 }
 
-inline PaneOracle paneOracle(QSizeF window, bool chatVisible, const CellMetrics &metrics,
-                             qreal dpr) {
-    const qreal allocation = chatVisible ? std::min(360, qFloor(window.width() / 2)) : 0;
+inline int extentOracle(int cols, const CellMetrics &metrics, qreal dpr) {
+    return qCeil(cols * metrics.cellWidth + gridOriginOracle(metrics, dpr).x() + 10);
+}
+
+inline int editorMinimumExtentOracle(const CellMetrics &metrics, qreal dpr) {
+    return extentOracle(12, metrics, dpr);
+}
+
+inline int chatMinimumAllocationOracle(const CellMetrics &metrics) {
+    return qCeil(12 * metrics.cellWidth + 4 + 12);
+}
+
+inline int pairMinimumWidthOracle(const CellMetrics &metrics, qreal dpr) {
+    return editorMinimumExtentOracle(metrics, dpr) + chatMinimumAllocationOracle(metrics);
+}
+
+inline PaneOracle paneOracle(QSizeF window, bool chatVisible, const CellMetrics &metrics, qreal dpr,
+                             qreal preferredChat = 360) {
+    const bool visible = chatVisible && window.width() >= pairMinimumWidthOracle(metrics, dpr);
+    const qreal hi = window.width() - editorMinimumExtentOracle(metrics, dpr);
+    const qreal lo = chatMinimumAllocationOracle(metrics);
+    const qreal allocation = visible ? qRound(std::max(lo, std::min(preferredChat, hi))) : 0;
     const qreal band = metrics.cellHeight + 8;
     const qreal height = std::max(0.0, window.height() - band - 8);
     const QPointF origin = gridOriginOracle(metrics, dpr);
@@ -41,16 +61,18 @@ inline PaneOracle paneOracle(QSizeF window, bool chatVisible, const CellMetrics 
              cellsOracle(grid.size(), metrics),
              { window.width() - allocation, 4 + band, std::max(0.0, allocation - 4), height },
              { window.width() - 4 - band, 0, band, band },
+             visible,
              { 4, 4 + band, std::max(0.0, window.width() - allocation - 8), height },
              grid };
 }
 
 inline QSize windowSizeOracle(int cols, int rows, bool chatVisible, const CellMetrics &metrics,
-                              qreal dpr) {
-    const QPointF origin = gridOriginOracle(metrics, dpr);
-    const int extent = qCeil(cols * metrics.cellWidth + origin.x() + 10);
-    return { extent + (chatVisible ? std::min(360, extent) : 0),
-             qCeil(rows * metrics.cellHeight + origin.y() + 10) };
+                              qreal dpr, qreal preferredChat = 360) {
+    const int extent = extentOracle(cols, metrics, dpr);
+    const int chat = qRound(std::max<qreal>(preferredChat, chatMinimumAllocationOracle(metrics)));
+    return { chatVisible ? std::max(extent, editorMinimumExtentOracle(metrics, dpr)) + chat
+                         : extent,
+             qCeil(rows * metrics.cellHeight + gridOriginOracle(metrics, dpr).y() + 10) };
 }
 
 inline CellMetrics fontMetricsOracle(const GridItem &item, int linespace, qreal dpr) {
