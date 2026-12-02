@@ -1,3 +1,9 @@
+## [1.10.0](https://github.com/aloknigam247/dot/compare/dot-v1.9.1...dot-v1.10.0) (2026-12-02)
+
+### Added
+
+* **chat:** send chat prompts and show raw sdk items ([#325](https://github.com/aloknigam247/dot/issues/325)) ([befd00a](https://github.com/aloknigam247/dot/commit/befd00afd8a1d8fe0b2d3d06bd0c1964590a964c))
+
 ## [1.9.1](https://github.com/aloknigam247/dot/compare/dot-v1.9.0...dot-v1.9.1) (2026-11-30)
 
 ### Fixed
