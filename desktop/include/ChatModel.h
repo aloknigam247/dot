@@ -9,15 +9,12 @@
 namespace dot {
 
 // Passive transcript of externally supplied blocks. Never drives a backend or
-// fabricates replies.
-//
-// Creatable QML_ELEMENT (unlike the nvim-owned models, which are
-// QML_UNCREATABLE): chat is dot-native, drives no nvim RPC, and is
-// instantiated directly by ChatPanel.qml — which keeps it unit-testable in
-// isolation without a live NvimConnector.
+// fabricates replies. Needs no live NvimConnector, so it is unit-testable in
+// isolation.
 class ChatModel : public QAbstractListModel {
     Q_OBJECT
     QML_ELEMENT
+    QML_UNCREATABLE("Owned by ChatBackend")
 
     Q_PROPERTY(int count READ count NOTIFY countChanged)
 

@@ -76,7 +76,9 @@ endif()
 set(DOT_LIB_SOURCES
     src/AppIcon.cpp             include/AppIcon.h
     src/ArgvParser.cpp          include/ArgvParser.h
+    src/BridgeProtocol.cpp      include/BridgeProtocol.h
     src/CellMetrics.cpp         include/CellMetrics.h
+    src/ChatBackend.cpp         include/ChatBackend.h
     src/ChatModel.cpp           include/ChatModel.h
     src/CmdlineModel.cpp        include/CmdlineModel.h
     src/ColorPalette.cpp        include/ColorPalette.h

@@ -2,7 +2,8 @@
 
 ## Entry points
 
-- [ChatPanel.qml](ChatPanel.qml): dot-native transcript UI; creates `ChatModel` and exposes its model/input surface.
+- [ChatPanel.qml](ChatPanel.qml): dot-native transcript UI; creates `ChatBackend` and exposes its transcript model and
+  the input surface.
 - [DesktopMetrics.qml](DesktopMetrics.qml): geometry derived from grid metrics.
 - [Main.qml](Main.qml): window readiness, startup-error presentation, title/chrome wiring, and chat visibility.
 - [Shell.qml](Shell.qml): long-lived `baseGrid`, `ImageItem`, `CursorItem`, and `focusGrid()`.
