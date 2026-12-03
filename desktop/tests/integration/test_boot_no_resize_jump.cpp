@@ -213,7 +213,7 @@ private:
         QCOMPARE(firstSize,
                  windowSizeOracle(firstCells.width(), firstCells.height(), false, cm, dpr));
         QTRY_COMPARE(liveCells(conn), firstCells);
-        comparePaneScene(window, paneOracle(firstSize, false, cm, dpr), false);
+        comparePaneScene(window, paneOracle(firstSize, false, cm, dpr));
         checkNoResizeEcho(conn);
         if(scenario == Scenario::Splits) QCOMPARE(fits.count(), 0);
     }

@@ -155,7 +155,7 @@ private slots:
         const auto expected = paneOracle(logical.size(), true, cm, dpr);
         QVERIFY(initial.cells != expected.cells);
         QTRY_COMPARE(liveCells(conn), expected.cells);
-        comparePaneScene(window, expected, true);
+        comparePaneScene(window, expected);
         for(const auto edge: { expected.grid.x(), expected.grid.y() })
             QVERIFY(qAbs(edge * dpr - qRound(edge * dpr)) < 1e-6);
         QCOMPARE(resizeSpy.count(), 1);
@@ -175,7 +175,7 @@ private slots:
         QTRY_COMPARE(liveCells(conn), small);
         QCOMPARE(window->size(), inverse);
         deliverPlatformGeometry(window, window->geometry());
-        comparePaneScene(window, paneOracle(inverse, true, cm, dpr), true);
+        comparePaneScene(window, paneOracle(inverse, true, cm, dpr));
         checkNoResizeEcho(conn);
         QCOMPARE(resizeSpy.count(), 0);
         QCOMPARE(liveCells(conn), small);

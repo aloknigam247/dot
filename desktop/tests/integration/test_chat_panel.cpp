@@ -403,7 +403,7 @@ private slots:
                            dpr, preferred);
             QTRY_COMPARE(liveCells(conn), expected.cells);
             QCOMPARE(window->width() - sceneRect(panel).x(), qreal(qRound(preferred)));
-            comparePaneScene(window, expected, expected.chatVisible);
+            comparePaneScene(window, expected);
             checkNoResizeEcho(conn);
         }
 
@@ -628,6 +628,11 @@ private slots:
         const QPointF narrowGrip = gripPoint(s);
         const QPointF beyond = narrowGrip - QPointF(4 * cm.cellWidth, 0);
         pressAt(s.window, narrowGrip);
+        moveTo(s.window, narrowGrip - QPointF(narrowHi - p, 0));
+        QVERIFY(settleFit(conn, s));
+        QCOMPARE(chatWidth(s), qreal(narrowHi));
+        QCOMPARE(liveCells(conn).width(), 12);
+        QCOMPARE(resizeSpy.count(), emitted);
         moveTo(s.window, beyond);
         QVERIFY(settleFit(conn, s));
         QCOMPARE(chatWidth(s), qreal(narrowHi));
@@ -970,7 +975,7 @@ private slots:
         const auto narrow = sceneMetrics(s, conn);
         const auto expected = paneOracle(s.window->size(), true, narrow, dpr, chosen);
         QVERIFY(!expected.chatVisible);
-        comparePaneScene(s.window, expected, expected.chatVisible);
+        comparePaneScene(s.window, expected);
         QCOMPARE(liveCells(conn), expected.cells);
         typeInEditor(s.window, QStringLiteral("x"));
         QTRY_COMPARE(firstBufferLine(conn), QStringLiteral("x"));

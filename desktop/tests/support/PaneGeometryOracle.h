@@ -85,7 +85,7 @@ inline QRectF sceneRect(const QQuickItem *item) {
     return item->mapRectToScene(item->boundingRect());
 }
 
-inline void comparePaneScene(QQuickWindow *window, const PaneOracle &expected, bool chatVisible) {
+inline void comparePaneScene(QQuickWindow *window, const PaneOracle &expected) {
     auto *chat = window->findChild<QQuickItem *>(QStringLiteral("chatPanel"));
     auto *editor = window->findChild<QQuickItem *>(QStringLiteral("editorPane"));
     auto *grid = window->findChild<GridItem *>();
@@ -94,13 +94,13 @@ inline void comparePaneScene(QQuickWindow *window, const PaneOracle &expected, b
     auto *shell = window->findChild<QQuickItem *>(QStringLiteral("shell"));
     auto *toggle = window->findChild<QQuickItem *>(QStringLiteral("chatToggle"));
     QVERIFY(chat && editor && grid && input && row && shell && toggle);
-    QCOMPARE(chat->isVisible(), chatVisible);
+    QCOMPARE(chat->isVisible(), expected.chatVisible);
     QCOMPARE(sceneRect(chat), expected.chatPane);
     QCOMPARE(sceneRect(editor), expected.editorPane);
     QCOMPARE(sceneRect(shell), expected.grid);
     QCOMPARE(sceneRect(toggle), expected.chatToggle);
-    QCOMPARE(window->activeFocusItem(), chatVisible ? input : grid);
-    if(chatVisible) {
+    QCOMPARE(window->activeFocusItem(), expected.chatVisible ? input : grid);
+    if(expected.chatVisible) {
         const QRectF pane = expected.chatPane;
         const qreal h = std::max(0.0, std::min(expected.bandHeight, pane.height() - 4));
         QCOMPARE(row->height(), h);

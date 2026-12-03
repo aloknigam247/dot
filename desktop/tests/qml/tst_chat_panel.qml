@@ -131,7 +131,6 @@ TestCase {
                 compare(m.cellsForWindow(size.width, size.height, true).width, 12)
             }
         }
-        m.preferredChatWidth = 360
         for (let n = 12; 1200 - b.extent(n) >= b.lo; ++n) {
             const allocation = m.chatAllocationForEditorColumns(1200, n)
             compare(allocation, 1200 - b.extent(n))
@@ -212,6 +211,7 @@ TestCase {
         verify(!Qt.colorEqual(resting, colors.raised))
         mouseMove(ui.handle, x, y)
         tryVerify(function() { return Qt.colorEqual(bar.color, colors.raised) })
+        compare(ui.handle.cursorShape, Qt.SplitHCursor)
         compare(stripeColor(), colors.raised)
         compare(ui.window.width - ui.panel.x, allocation)
         mousePress(ui.handle, x, y)

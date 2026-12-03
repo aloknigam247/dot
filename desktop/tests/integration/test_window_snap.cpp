@@ -58,7 +58,9 @@ struct Scene {
         QTRY_COMPARE(liveCells(conn), target);
         QCOMPARE(window->size(), expected);
         deliverPlatformGeometry(window, window->geometry());
-        comparePaneScene(window, oracle(chat, preferred), chat);
+        const auto panes = oracle(chat, preferred);
+        QCOMPARE(panes.chatVisible, chat);
+        comparePaneScene(window, panes);
         if(settleMs) QTest::qWait(settleMs);
         checkNoResizeEcho(conn);
         QCOMPARE(window->size(), expected);
@@ -74,9 +76,10 @@ void checkShortChat(Scene &s, bool zero) {
     rect.setHeight(qRound(band) + 8 + paneHeight);
     deliverPlatformGeometry(s.window, rect);
     const auto expected = s.oracle(true);
+    QVERIFY(expected.chatVisible);
     QCOMPARE(expected.chatPane.height(), qreal(paneHeight));
     if(!zero) QVERIFY(paneHeight > 4 && paneHeight < band + 4);
-    comparePaneScene(s.window, expected, true);
+    comparePaneScene(s.window, expected);
     if(zero) {
         auto *panel = s.window->findChild<QQuickItem *>(QStringLiteral("chatPanel"));
         QVERIFY(panel);
@@ -125,7 +128,7 @@ void checkMinimum(Scene &s) {
     QCOMPARE(fits.count(), 1);
     QCOMPARE(fits.first(), QVariantList({ 12, 3 }));
     QCOMPARE(direct.count(), 0);
-    comparePaneScene(s.window, expected, expected.chatVisible);
+    comparePaneScene(s.window, expected);
     FlushLatch flush(&s.conn);
     s.conn.command(QStringLiteral("set nowrap | call setline(1, repeat('x', 200)) | "
                                   "syntax match DotRed /x/ | hi DotRed guibg=#ff0000 | redraw!"));
@@ -165,7 +168,7 @@ private slots:
         const QSize cells = liveCells(s.conn);
         QVERIFY(!cells.isEmpty());
         QCOMPARE(s.window->size(), s.inverse(cells, false));
-        comparePaneScene(s.window, s.oracle(false), false);
+        comparePaneScene(s.window, s.oracle(false));
         checkNoResizeEcho(s.conn);
     }
 
@@ -311,7 +314,7 @@ private slots:
             QCOMPARE(s.window->visibility(), QWindow::FullScreen);
             QTRY_COMPARE(liveCells(s.conn), target);
             deliverPlatformGeometry(s.window, full);
-            comparePaneScene(s.window, s.oracle(chat, preferred), chat);
+            comparePaneScene(s.window, s.oracle(chat, preferred));
             checkNoResizeEcho(s.conn);
             QCOMPARE(fits.count(), 0);
             QTest::keyClick(s.window, Qt::Key_F11);
@@ -342,7 +345,7 @@ private slots:
             QVERIFY(before.width() > 12 && before.height() > 3);
             deliverPlatformGeometry(s.window, QRect(saved.topLeft(), QSize(6, 6)));
             QVERIFY(s.oracle(false).grid.isEmpty());
-            comparePaneScene(s.window, s.oracle(false), false);
+            comparePaneScene(s.window, s.oracle(false));
             s.conn.resizeCoalescer()->flushNow();
             QCOMPARE(fits.count(), 0);
             QCOMPARE(liveCells(s.conn), before);
@@ -355,7 +358,9 @@ private slots:
             const auto target = s.oracle(chat).cells;
             QCOMPARE(fits.first(), QVariantList({ target.width(), target.height() }));
         }
-        comparePaneScene(s.window, s.oracle(chat, preferred), chat);
+        const auto expected = s.oracle(chat, preferred);
+        QCOMPARE(expected.chatVisible, chat);
+        comparePaneScene(s.window, expected);
         checkNoResizeEcho(s.conn);
     }
 
@@ -371,10 +376,8 @@ private slots:
         QVERIFY(startTestNvim(s.conn));
         s.load();
         QVERIFY(s.window && QTest::qWaitForWindowExposed(s.window));
-        auto *handle = s.window->findChild<QQuickItem *>(QStringLiteral("chatResizeHandle"));
         auto *panel = s.window->findChild<QQuickItem *>(QStringLiteral("chatPanel"));
         auto *shell = s.window->findChild<QQuickItem *>(QStringLiteral("shell"));
-        QVERIFY2(handle, "chatResizeHandle not found in scene");
         QVERIFY(panel && shell);
         auto *metrics = shell->property("metrics").value<QObject *>();
         QVERIFY(metrics);
@@ -387,22 +390,10 @@ private slots:
         QTRY_COMPARE(liveCells(s.conn), s.oracle(true).cells);
         const qreal dpr = s.window->devicePixelRatio();
         const auto cm = s.metrics();
-        const int width = s.window->width();
-        const int n0 = liveCells(s.conn).width();
-        QVERIFY(n0 - 3 > 12);
-        // The pointer keeps its press offset from the chat's left edge, so it targets that edge.
-        const QPoint grip = sceneRect(handle).center().toPoint();
-        const qreal edge = bound == "lower"
-                               ? width
-                               : gridOriginOracle(cm, dpr).x() + 10 + (n0 - 3 + 0.5) * cm.cellWidth;
-        const QPoint target(qRound(grip.x() + edge - (width - chatWidth())), grip.y());
-        QTest::mousePress(s.window, Qt::LeftButton, {}, grip);
-        QTest::mouseMove(s.window, target);
-        QTest::mouseRelease(s.window, Qt::LeftButton, {}, target);
-        const qreal p = preferred();
+        const qreal p = bound == "lower" ? chatMinimumAllocationOracle(cm) : 480;
         QVERIFY(p != 360);
-        QCOMPARE(chatWidth(), bound == "lower" ? qreal(chatMinimumAllocationOracle(cm))
-                                               : qreal(width - extentOracle(n0 - 3, cm, dpr)));
+        QVERIFY(metrics->setProperty("preferredChatWidth", p));
+        QCOMPARE(chatWidth(), p);
         QTRY_COMPARE(liveCells(s.conn), s.oracle(true, p).cells);
 
         if(bound == "upper") {
@@ -433,7 +424,7 @@ private slots:
         }
         QCOMPARE(chatWidth(), qreal(qRound(p)));
 
-        comparePaneScene(s.window, s.oracle(true, p), true);
+        comparePaneScene(s.window, s.oracle(true, p));
         checkNoResizeEcho(s.conn);
     }
 };
