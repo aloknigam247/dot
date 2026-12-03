@@ -19,7 +19,8 @@ inline void sendMouse(QWindow *window, QEvent::Type type, QPointF local, Qt::Mou
     timestamp += 10000;
     QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
         window, timestamp, QHighDpi::toNativeLocalPosition(local, window),
-        QHighDpi::toNativeGlobalPosition(window->mapToGlobal(local), window), buttons, button, type);
+        QHighDpi::toNativeGlobalPosition(window->mapToGlobal(local), window), buttons, button,
+        type);
 }
 
 inline void pressAt(QWindow *window, QPointF local) {

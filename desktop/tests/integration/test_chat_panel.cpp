@@ -133,7 +133,9 @@ QString draft(const Scene &s) { return s.input->property("text").toString(); }
 
 bool handlePressed(const Scene &s) { return s.handle && s.handle->property("pressed").toBool(); }
 
-qreal preferredChat(const Scene &s) { return s.metrics->property("preferredChatAllocation").toReal(); }
+qreal preferredChat(const Scene &s) {
+    return s.metrics->property("preferredChatAllocation").toReal();
+}
 
 QPointF gripPoint(const Scene &s) {
     return { sceneRect(s.handle).center().x(), sceneRect(s.panel).center().y() };
@@ -358,7 +360,9 @@ private slots:
             const QSize beforeRestart = window->size();
             const qreal beforeDpr = window->devicePixelRatio();
             const auto beforeMetrics = fontMetricsOracle(*grid, conn.linespace(), beforeDpr);
-            QTRY_COMPARE(liveCells(conn), paneOracle(beforeRestart, true, beforeMetrics, beforeDpr, preferred).cells);
+            QTRY_COMPARE(
+                liveCells(conn),
+                paneOracle(beforeRestart, true, beforeMetrics, beforeDpr, preferred).cells);
             QSignalSpy disconnectedSpy(&conn, &NvimConnector::disconnected);
             conn.command(QStringLiteral("restart!"));
             QVERIFY2(waitUntil(
@@ -385,8 +389,9 @@ private slots:
             QVERIFY(panel->findChildren<QAbstractSocket *>().isEmpty());
             QCOMPARE(metrics->property("preferredChatAllocation").toReal(), preferred);
             const qreal dpr = window->devicePixelRatio();
-            const auto expected = paneOracle(beforeRestart, true, fontMetricsOracle(*grid, conn.linespace(), dpr),
-                                             dpr, preferred);
+            const auto expected =
+                paneOracle(beforeRestart, true, fontMetricsOracle(*grid, conn.linespace(), dpr),
+                           dpr, preferred);
             QTRY_COMPARE(liveCells(conn), expected.cells);
             QCOMPARE(window->size(), beforeRestart);
             QCOMPARE(window->width() - sceneRect(panel).x(), qreal(qRound(preferred)));
@@ -500,7 +505,9 @@ private slots:
         const QString reply = QStringLiteral("wrapping reply ").repeated(80);
         model->appendBlock(QStringLiteral("assistant"), reply);
         model->appendBlock(QStringLiteral("system"), QStringLiteral("Turn complete"));
-        const auto newestVisible = [&] { return messageVisible(s.panel, model->textAt(model->count() - 1)); };
+        const auto newestVisible = [&] {
+            return messageVisible(s.panel, model->textAt(model->count() - 1));
+        };
         QTest::keyClick(s.window, Qt::Key_D);
         QCOMPARE(draft(s), QStringLiteral("d"));
         QVERIFY(settleFit(conn, s));
@@ -559,7 +566,8 @@ private slots:
                 QCOMPARE(shellWidthSpy.count(), widthsBefore);
                 QCOMPARE(resizeSpy.count(), before);
             }
-            const qreal expected = cols == n0 ? kDefaultChatAllocation : width - extentOracle(cols, cm, dpr);
+            const qreal expected =
+                cols == n0 ? kDefaultChatAllocation : width - extentOracle(cols, cm, dpr);
             QCOMPARE(chatAllocation(s), expected);
             QCOMPARE(preferredChat(s), expected);
             QCOMPARE(liveCells(conn), QSize(cols, rows));
@@ -568,7 +576,8 @@ private slots:
         QCOMPARE(shellWidthSpy.count(), 2);
         const int reverseCols = n0 - 1;
         const int beforeReverse = resizeSpy.count();
-        const qreal reverseEdge = gridOriginOracle(cm, dpr).x() + 10 + reverseCols * cm.cellWidth + 0.5;
+        const qreal reverseEdge =
+            gridOriginOracle(cm, dpr).x() + 10 + reverseCols * cm.cellWidth + 0.5;
         moveTo(s.window, dragPointer(grip, boundary, reverseEdge));
         QVERIFY(settleFit(conn, s));
         QCOMPARE(chatAllocation(s), qreal(width - extentOracle(reverseCols, cm, dpr)));
@@ -691,8 +700,8 @@ private slots:
         QVERIFY(settleFit(conn, s));
         const int editorCols = liveCells(conn).width();
         const QPointF editorGrip = gripPoint(s);
-        const QPointF editorTarget =
-            dragPointer(editorGrip, width - chatAllocation(s), columnMiddle(cm, dpr, editorCols - 1));
+        const QPointF editorTarget = dragPointer(editorGrip, width - chatAllocation(s),
+                                                 columnMiddle(cm, dpr, editorCols - 1));
         pressAt(s.window, editorGrip);
         moveTo(s.window, editorTarget);
         QVERIFY(settleFit(conn, s));
@@ -960,10 +969,12 @@ private slots:
         QSignalSpy resizeSpy(conn.resizeCoalescer(), &ResizeCoalescer::resizeRequested);
         const QPointF grip = gripPoint(s);
         const int cols = liveCells(conn).width() + (inward ? (upper ? 1 : -1) : 0);
-        const qreal expected = inward ? s.window->width() - extentOracle(cols, clamped, dpr) : limit;
+        const qreal expected =
+            inward ? s.window->width() - extentOracle(cols, clamped, dpr) : limit;
         if(inward) QVERIFY(expected > lo && expected < hi);
-        const qreal edge = inward ? columnMiddle(clamped, dpr, cols)
-                                  : s.window->width() - limit + (upper ? -8 : 8) * clamped.cellWidth;
+        const qreal edge = inward
+                               ? columnMiddle(clamped, dpr, cols)
+                               : s.window->width() - limit + (upper ? -8 : 8) * clamped.cellWidth;
         const QPointF target = dragPointer(grip, s.window->width() - limit, edge);
         pressAt(s.window, grip);
         QVERIFY(handlePressed(s));

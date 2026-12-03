@@ -50,7 +50,8 @@ struct Scene {
     void toggleChat() {
         QTest::mouseClick(window, Qt::LeftButton, {}, sceneRect(toggle).center().toPoint());
     }
-    void requestFromNvim(QSize target, bool chat, int settleMs = 0, qreal preferred = kDefaultChatAllocation) {
+    void requestFromNvim(QSize target, bool chat, int settleMs = 0,
+                         qreal preferred = kDefaultChatAllocation) {
         const QSize expected = inverse(target, chat, preferred);
         auto *focus = window->activeFocusItem();
         QVERIFY(focus);
@@ -393,7 +394,9 @@ private slots:
         auto *metrics = shell->property("metrics").value<QObject *>();
         QVERIFY(metrics);
         const auto chatWidth = [&] { return s.window->width() - sceneRect(panel).x(); };
-        const auto preferred = [&] { return metrics->property("preferredChatAllocation").toReal(); };
+        const auto preferred = [&] {
+            return metrics->property("preferredChatAllocation").toReal();
+        };
         s.conn.command(QStringLiteral("set guifont=Cascadia\\ Code:h12"));
         QTRY_COMPARE(s.grid->fontSize(), 12.0);
         QTRY_COMPARE(liveCells(s.conn), s.oracle(false).cells);
