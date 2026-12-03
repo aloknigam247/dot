@@ -124,7 +124,7 @@ private slots:
         QVERIFY(panel && shell);
         auto *metrics = shell->property("metrics").value<QObject *>();
         QVERIFY(metrics);
-        const qreal preference = metrics->property("preferredChatWidth").toReal();
+        const qreal preference = metrics->property("preferredChatAllocation").toReal();
         const QPoint grip(qRound(sceneRect(handle).center().x()),
                           qRound(sceneRect(panel).center().y()));
         QTest::mousePress(window, Qt::LeftButton, {}, grip);
@@ -151,7 +151,7 @@ private slots:
         QCOMPARE(window->mouseGrabberItem(), nullptr);
         QTest::mouseMove(window, grip - QPoint(qCeil(3 * cm.cellWidth), 0));
         QTest::mouseRelease(window, Qt::LeftButton, {}, grip - QPoint(qCeil(3 * cm.cellWidth), 0));
-        QCOMPARE(metrics->property("preferredChatWidth").toReal(), preference);
+        QCOMPARE(metrics->property("preferredChatAllocation").toReal(), preference);
         const auto expected = paneOracle(logical.size(), true, cm, dpr);
         QVERIFY(initial.cells != expected.cells);
         QTRY_COMPARE(liveCells(conn), expected.cells);

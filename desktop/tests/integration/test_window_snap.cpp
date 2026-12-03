@@ -250,7 +250,7 @@ private slots:
                 auto *shell = s.window->findChild<QQuickItem *>(QStringLiteral("shell"));
                 QVERIFY(shell);
                 auto *metrics = shell->property("metrics").value<QObject *>();
-                QVERIFY(metrics && metrics->setProperty("preferredChatWidth", preferred));
+                QVERIFY(metrics && metrics->setProperty("preferredChatAllocation", preferred));
             }
             s.toggleChat();
             QTRY_COMPARE(liveCells(s.conn), s.oracle(true, preferred).cells);
@@ -382,7 +382,7 @@ private slots:
         auto *metrics = shell->property("metrics").value<QObject *>();
         QVERIFY(metrics);
         const auto chatWidth = [&] { return s.window->width() - sceneRect(panel).x(); };
-        const auto preferred = [&] { return metrics->property("preferredChatWidth").toReal(); };
+        const auto preferred = [&] { return metrics->property("preferredChatAllocation").toReal(); };
         s.conn.command(QStringLiteral("set guifont=Cascadia\\ Code:h12"));
         QTRY_COMPARE(s.grid->fontSize(), 12.0);
         QTRY_COMPARE(liveCells(s.conn), s.oracle(false).cells);
@@ -392,7 +392,7 @@ private slots:
         const auto cm = s.metrics();
         const qreal p = bound == "lower" ? chatMinimumAllocationOracle(cm) : 480;
         QVERIFY(p != 360);
-        QVERIFY(metrics->setProperty("preferredChatWidth", p));
+        QVERIFY(metrics->setProperty("preferredChatAllocation", p));
         QCOMPARE(chatWidth(), p);
         QTRY_COMPARE(liveCells(s.conn), s.oracle(true, p).cells);
 

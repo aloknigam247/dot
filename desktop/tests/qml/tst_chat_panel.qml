@@ -105,18 +105,18 @@ TestCase {
     function test_chat_allocation_boundaries() {
         const m = make().metrics
         const b = bounds(m)
-        compare(m.preferredChatWidth, 360)
+        compare(m.preferredChatAllocation, 360)
         for (const width of [b.pair - 1, b.pair, b.pair + 1, 1200]) {
             const hi = width - b.emin
             for (const p of [b.lo - 1, b.lo, b.lo + 1, hi - 1, hi, hi + 1, 360]) {
-                m.preferredChatWidth = p
+                m.preferredChatAllocation = p
                 const expected = width < b.pair ? 0 : Math.round(Math.max(b.lo, Math.min(p, hi)))
                 compare(m.chatAllocation(width, true), expected, `width ${width} preference ${p}`)
                 compare(m.chatAllocation(width, false), 0)
             }
         }
         for (const p of [b.lo - 1, b.lo, b.lo + 1, 360, 1000]) {
-            m.preferredChatWidth = p
+            m.preferredChatAllocation = p
             const chat = Math.round(Math.max(p, b.lo))
             for (const extent of [b.emin - 1, b.emin, b.emin + 1, b.extent(40)]) {
                 compare(m.windowWidthForPaneExtent(extent, false), extent)
@@ -134,7 +134,7 @@ TestCase {
         for (let n = 12; 1200 - b.extent(n) >= b.lo; ++n) {
             const allocation = m.chatAllocationForEditorColumns(1200, n)
             compare(allocation, 1200 - b.extent(n))
-            m.preferredChatWidth = allocation
+            m.preferredChatAllocation = allocation
             compare(m.cellsForWindow(1200, 780, true).width, n)
         }
         for (const size of [Qt.size(0, 0), Qt.size(10, 10),
@@ -146,14 +146,14 @@ TestCase {
             const size = m.windowSizeForGrid(cols, rows, visible)
             compare(m.cellsForWindow(size.width, size.height, visible), Qt.size(cols, rows))
         }
-        m.preferredChatWidth = 360
+        m.preferredChatAllocation = 360
         for (let c = 12; c < 300; ++c) roundTrip(c, 3, false)
         for (let r = 3; r < 100; ++r) {
             roundTrip(12, r, false)
             roundTrip(12, r, true)
         }
         for (const p of [b.lo, 360, 1000]) {
-            m.preferredChatWidth = p
+            m.preferredChatAllocation = p
             for (let c = 12; c < 300; ++c) roundTrip(c, 3, true)
         }
     }
@@ -197,7 +197,7 @@ TestCase {
         tryVerify(function() { return ui.handle.visible })
         const colors = $connector.colorPalette
         const allocation = ui.window.width - ui.panel.x
-        const preference = ui.metrics.preferredChatWidth
+        const preference = ui.metrics.preferredChatAllocation
         const x = ui.handle.width / 2
         const y = ui.handle.height / 2
         const content = ui.window.contentItem
@@ -235,7 +235,7 @@ TestCase {
         verify(!ui.handle.pressed)
         checkStripe(resting[1])
         compare(ui.window.width - ui.panel.x, allocation)
-        compare(ui.metrics.preferredChatWidth, preference)
+        compare(ui.metrics.preferredChatAllocation, preference)
         tryVerify(function() { return ui.input.activeFocus })
     }
 
@@ -244,7 +244,7 @@ TestCase {
         ui.toggle.activate()
         tryVerify(function() { return ui.input.activeFocus && ui.handle.visible })
         const allocation = ui.window.width - ui.panel.x
-        const preference = ui.metrics.preferredChatWidth
+        const preference = ui.metrics.preferredChatAllocation
         const x = ui.handle.width / 2
         const y = ui.handle.height / 2
         const target = x - 2 * ui.metrics.cellWidth
@@ -254,7 +254,7 @@ TestCase {
             mouseMove(ui.handle, target, y, -1, button)
             mouseRelease(ui.handle, target, y, button)
             compare(ui.window.width - ui.panel.x, allocation)
-            compare(ui.metrics.preferredChatWidth, preference)
+            compare(ui.metrics.preferredChatAllocation, preference)
         }
     }
 

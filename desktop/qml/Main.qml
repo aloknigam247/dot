@@ -271,7 +271,7 @@ Window {
         readonly property bool available: chatPanel.visible && chatPanel.enabled && window.chatFits
                                           && $connector.colorPalette.paneValid && $connector.colorPalette.chromeValid
         property bool canceling: false
-        readonly property int displayedWidth: window.width - chatPanel.x
+        readonly property int displayedAllocation: window.width - chatPanel.x
         property real grabOffset: 0
         readonly property int hi: window.width - shell.metrics.editorMinimumExtent
         readonly property int lo: shell.metrics.chatMinimumAllocation
@@ -300,10 +300,9 @@ Window {
             Qt.callLater(function() { chatResizeHandle.canceling = false })
         }
 
-        function setChatWidth(w) {
-            if (!window.chatFits) return
-            const width = Math.round(Math.max(lo, Math.min(hi, w)))
-            if (width !== displayedWidth) shell.metrics.preferredChatWidth = width
+        function setChatAllocation(candidate: real) {
+            const allocation = shell.metrics.clampChatAllocation(window.width, candidate)
+            if (allocation !== displayedAllocation) shell.metrics.preferredChatAllocation = allocation
         }
 
         onPressed: (mouse) => {
@@ -314,14 +313,14 @@ Window {
             const edge = mapToItem(null, mouse.x, 0).x - grabOffset
             // Physical limits come first: the minimum fitted columns can leave unused pixels.
             if (edge <= window.width - hi) {
-                setChatWidth(hi)
+                setChatAllocation(hi)
             } else if (edge >= window.width - lo) {
-                setChatWidth(lo)
+                setChatAllocation(lo)
             } else {
                 const target = shell.metrics.cellsForWindow(edge, window.height, false).width
                 const current = shell.metrics.grid.cellsForSize(Qt.size(shell.width, shell.height)).width
                 if (target !== current)
-                    setChatWidth(shell.metrics.chatAllocationForEditorColumns(window.width, target))
+                    setChatAllocation(shell.metrics.chatAllocationForEditorColumns(window.width, target))
             }
         }
 

@@ -652,7 +652,7 @@ end)
             return !handle->isVisible() && !handle->property("enabled").toBool() &&
                    !handle->property("pressed").toBool() && !ui.window->mouseGrabberItem();
         };
-        const qreal preference = metrics->property("preferredChatWidth").toReal();
+        const qreal preference = metrics->property("preferredChatAllocation").toReal();
         const qreal allocation = chatWidth();
         const QPoint grip(qRound(sceneRect(handle).center().x()),
                           qRound(sceneRect(ui.panel).center().y()));
@@ -662,7 +662,7 @@ end)
             QVERIFY(!handle->property("pressed").toBool());
             QTest::mouseMove(ui.window, stale);
             QTest::mouseRelease(ui.window, Qt::LeftButton, {}, stale);
-            QCOMPARE(metrics->property("preferredChatWidth").toReal(), preference);
+            QCOMPARE(metrics->property("preferredChatAllocation").toReal(), preference);
             QCOMPARE(chatWidth(), allocation);
             QVERIFY(ui.panel->isVisible());
             QCOMPARE(ui.input->property("text").toString(), QStringLiteral("dx"));
@@ -729,7 +729,7 @@ end)
         QVERIFY(ui.panel->isVisible());
         QCOMPARE(ui.input->property("text").toString(), QStringLiteral("dx"));
         QCOMPARE(ui.window->activeFocusItem(), ui.input);
-        QCOMPARE(metrics->property("preferredChatWidth").toReal(), preference);
+        QCOMPARE(metrics->property("preferredChatAllocation").toReal(), preference);
         ui.conn.command(QStringLiteral("doautocmd ColorScheme"));
         QTRY_VERIFY(colors->chromeValid());
         checkGripRecovery();
