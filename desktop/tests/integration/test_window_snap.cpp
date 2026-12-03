@@ -25,16 +25,16 @@ struct Scene {
     QQuickItem *toggle = nullptr;
     QQuickWindow *window = nullptr;
 
-    void load() {
+    bool load() {
         engine.rootContext()->setContextProperty(QStringLiteral("$connector"), &conn);
         engine.loadFromModule(QStringLiteral("Dot"), QStringLiteral("Main"));
-        QVERIFY(!engine.rootObjects().isEmpty());
+        if(engine.rootObjects().isEmpty()) return false;
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
-        QVERIFY(window);
+        if(!window) return false;
         grid = window->findChild<GridItem *>();
         input = window->findChild<QQuickItem *>(QStringLiteral("chatInput"));
         toggle = window->findChild<QQuickItem *>(QStringLiteral("chatToggle"));
-        QVERIFY(grid && input && toggle);
+        return grid && input && toggle;
     }
 
     CellMetrics metrics() const {
@@ -170,8 +170,8 @@ private slots:
     void shownWindowFitsActualGrid() {
         Scene s;
         QVERIFY(startTestNvim(s.conn));
-        s.load();
-        QVERIFY(s.window && QTest::qWaitForWindowExposed(s.window));
+        QVERIFY(s.load());
+        QVERIFY(QTest::qWaitForWindowExposed(s.window));
         const QSize cells = liveCells(s.conn);
         QVERIFY(!cells.isEmpty());
         QCOMPARE(s.window->size(), s.inverse(cells, false));
@@ -183,8 +183,8 @@ private slots:
     void nvimSetColumnsAndLinesResizesWindow() {
         Scene s;
         QVERIFY(startTestNvim(s.conn));
-        s.load();
-        QVERIFY(s.window && QTest::qWaitForWindowExposed(s.window));
+        QVERIFY(s.load());
+        QVERIFY(QTest::qWaitForWindowExposed(s.window));
         const QSize boot = liveCells(s.conn);
         QVERIFY(boot.width() > 20);
         QVERIFY(boot.height() > 10);
@@ -217,8 +217,8 @@ private slots:
         QSignalSpy fits(s.conn.resizeCoalescer(), &ResizeCoalescer::resizeRequested);
         QList<QSize> flushes;
         connect(&s.conn, &NvimConnector::flush, this, [&] { flushes.append(liveCells(s.conn)); });
-        s.load();
-        QVERIFY(s.grid && s.window && s.toggle && !s.window->isVisible());
+        QVERIFY(s.load());
+        QVERIFY(!s.window->isVisible());
         qsizetype showFlush = -1;
         QSize firstGrid;
         // Main's QML flush handler runs before C++ connections, and the palette only becomes
@@ -385,8 +385,8 @@ private slots:
         QFETCH(QString, bound);
         Scene s;
         QVERIFY(startTestNvim(s.conn));
-        s.load();
-        QVERIFY(s.window && QTest::qWaitForWindowExposed(s.window));
+        QVERIFY(s.load());
+        QVERIFY(QTest::qWaitForWindowExposed(s.window));
         auto *panel = s.window->findChild<QQuickItem *>(QStringLiteral("chatPanel"));
         auto *shell = s.window->findChild<QQuickItem *>(QStringLiteral("shell"));
         QVERIFY(panel && shell);

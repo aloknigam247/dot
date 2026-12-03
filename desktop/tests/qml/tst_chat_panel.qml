@@ -302,19 +302,25 @@ TestCase {
                 compare(bubble.width - message.x - message.width, expected)
             }
             const normal = ui.metrics.preferredChatAllocation
+            const outerInsets = ui.panel.width - bubble.width
             checkGaps(6)
             ui.metrics.preferredChatAllocation = ui.metrics.chatMinimumAllocation
             compare(ui.window.width - ui.panel.x, ui.metrics.chatMinimumAllocation)
+            compare(bubble.width, ui.panel.width - outerInsets)
             verify(message.width >= ui.metrics.cellWidth,
                    `message width ${message.width}, cell ${ui.metrics.cellWidth}`)
-            if (bubble.width < 12 + ui.metrics.cellWidth) {
-                verify(message.x >= 0 && message.x < 6)
-                checkGaps((bubble.width - ui.metrics.cellWidth) / 2)
-            } else {
-                checkGaps(6)
-            }
             ui.metrics.preferredChatAllocation = normal
             checkGaps(6)
+
+            const partial = ui.metrics.cellWidth + 4
+            ui.panel.width = outerInsets + partial
+            compare(bubble.width, partial)
+            compare(message.width, ui.metrics.cellWidth)
+            checkGaps(2)
+            ui.panel.width = outerInsets - 1
+            compare(bubble.width, 0)
+            compare(message.width, 0)
+            checkGaps(0)
         } finally {
             $connector.onOptionSet("guifont", savedFont)
         }
