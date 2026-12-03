@@ -201,14 +201,27 @@ TestCase {
         verify(Qt.colorEqual(bar.color, "transparent"))
         const x = ui.handle.width / 2
         const y = ui.handle.height / 2
+        const content = ui.window.contentItem
+        const stripe = Qt.point(ui.panel.x - ui.metrics.frameGap / 2, ui.handle.y + y)
+        function stripeColor() {
+            const pixels = $cmdlineFixture.grabPixels(content, [stripe])
+            compare(pixels.length, 1)
+            return pixels[0]
+        }
+        const resting = stripeColor()
+        verify(!Qt.colorEqual(resting, colors.raised))
         mouseMove(ui.handle, x, y)
         tryVerify(function() { return Qt.colorEqual(bar.color, colors.raised) })
+        compare(stripeColor(), colors.raised)
         compare(ui.window.width - ui.panel.x, allocation)
         mousePress(ui.handle, x, y)
         verify(ui.handle.pressed)
-        verify(Qt.colorEqual(bar.color, colors.raised))
-        mouseRelease(ui.handle, x, y)
+        mouseMove(ui.handle, x, -1)
+        verify(ui.handle.pressed && !ui.handle.containsMouse)
+        compare(stripeColor(), colors.raised)
+        mouseRelease(ui.handle, x, -1)
         verify(!ui.handle.pressed)
+        compare(stripeColor(), resting)
         compare(ui.window.width - ui.panel.x, allocation)
         compare(ui.metrics.preferredChatWidth, preference)
         mouseMove(ui.panel, ui.panel.width / 2, ui.panel.height / 2)

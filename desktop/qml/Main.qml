@@ -271,11 +271,11 @@ Window {
         readonly property bool available: chatPanel.visible && chatPanel.enabled && shell.visible && window.chatFits
                                           && $connector.colorPalette.paneValid && $connector.colorPalette.chromeValid
         property bool canceling: false
-        readonly property int displayedWidth: shell.metrics.chatAllocation(window.width, chatPanel.visible)
+        readonly property int displayedWidth: window.width - chatPanel.x
         property real grabOffset: 0
         readonly property int hi: window.width - shell.metrics.editorMinimumExtent
         readonly property int lo: shell.metrics.chatMinimumAllocation
-        x: window.width - displayedWidth - shell.metrics.frameGap - shell.metrics.textInset
+        x: chatPanel.x - shell.metrics.frameGap - shell.metrics.textInset
         y: chatPanel.y
         width: shell.metrics.frameGap + shell.metrics.textInset + shell.metrics.nestedGap
         height: chatPanel.height
@@ -304,7 +304,7 @@ Window {
         }
 
         onPressed: (mouse) => {
-            grabOffset = mapToItem(null, mouse.x, 0).x - (window.width - displayedWidth)
+            grabOffset = mapToItem(null, mouse.x, 0).x - chatPanel.x
         }
         onPositionChanged: (mouse) => {
             if (!pressed) return
@@ -316,7 +316,7 @@ Window {
                 setChatWidth(lo)
             } else {
                 const target = shell.metrics.cellsForWindow(edge, window.height, false).width
-                const current = shell.metrics.cellsForWindow(window.width, window.height, true).width
+                const current = shell.metrics.grid.cellsForSize(Qt.size(shell.width, shell.height)).width
                 if (target !== current)
                     setChatWidth(shell.metrics.chatAllocationForEditorColumns(window.width, target))
             }

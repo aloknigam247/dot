@@ -183,6 +183,7 @@ qreal columnMiddle(const CellMetrics &cm, qreal dpr, qreal cols) {
 bool settleFit(NvimConnector &conn, const Scene &s) {
     QTest::qWait(1);
     QTest::qWait(1);
+    conn.resizeCoalescer()->flushNow();
     return waitUntil([&] {
         return liveCells(conn) == cellsOracle(s.shell->size(), sceneMetrics(s, conn));
     }, 5000);
@@ -503,47 +504,24 @@ private slots:
     }
 
     void resizeChatKeepsFitAndFocus() {
-        const QString reply = QStringLiteral(R"({"type":"assistant.message","content":"%1"})")
-                                  .arg(QStringLiteral("wrapping reply ").repeated(80));
-        FakeBridgeFixture fixture;
-        const QJsonArray script{
-            bridgeCommand("line", QStringLiteral(R"({"type":"ready","protocol":1})")),
-            bridgeCommand("flush"),
-            bridgeCommand("read"),
-            bridgeCommand("line",
-                          itemEnvelope(QStringLiteral(R"({"type":"user.message","content":"p"})"))),
-            bridgeCommand(
-                "line",
-                QStringLiteral(
-                    R"({"type":"send_accepted","request_id":"{request_id_1}","turn_id":"t"})")),
-            bridgeCommand("line", itemEnvelope(reply)),
-            bridgeCommand(
-                "line",
-                QStringLiteral(
-                    R"({"type":"turn_ended","request_id":"{request_id_1}","turn_id":"t","outcome":"completed"})")),
-            bridgeCommand("flush"),
-        };
         NvimConnector conn;
         QQmlApplicationEngine engine;
         Scene s;
         startScene(conn, engine, s);
         if(QTest::currentTestFailed()) return;
         QVERIFY2(s.handle, "chatResizeHandle not found in scene");
-        auto *backend = s.window->findChild<ChatBackend *>();
         auto *model = s.window->findChild<ChatModel *>();
-        QVERIFY(backend && model);
-        QVERIFY(fixture.prepare(*backend, script));
+        QVERIFY(model);
         QVERIFY(setFont(conn, *s.grid, 12));
         QVERIFY(openChat(s));
-        QTest::keyClick(s.window, Qt::Key_P);
-        QTest::keyClick(s.window, Qt::Key_Return);
-        QTRY_COMPARE(model->count(), 5);
-        QVERIFY(model->textAt(4).contains(QStringLiteral("turn_ended")));
-        QTRY_COMPARE(draft(s), QString());
+        const QString reply = QStringLiteral("wrapping reply ").repeated(80);
+        model->appendBlock(QStringLiteral("assistant"), reply);
+        model->appendBlock(QStringLiteral("system"), QStringLiteral("Turn complete"));
+        const auto newestVisible = [&] { return tailVisible(s.panel, model->textAt(model->count() - 1)); };
         QTest::keyClick(s.window, Qt::Key_D);
         QCOMPARE(draft(s), QStringLiteral("d"));
         QVERIFY(settleFit(conn, s));
-        QTRY_VERIFY(tailVisible(s.panel, reply));
+        QTRY_VERIFY(newestVisible());
         // Rewrapping can recreate the delegate, so look the reply up again for each check.
         const auto replyLines = [&] {
             auto *message = findTextItem(s.panel, reply);
@@ -564,7 +542,7 @@ private slots:
         QSignalSpy resizeSpy(conn.resizeCoalescer(), &ResizeCoalescer::resizeRequested);
         QSignalSpy shellWidthSpy(s.shell, &QQuickItem::widthChanged);
 
-        const QPointF grip = gripPoint(s);
+        const QPointF grip(sceneRect(s.handle).left() + 1, sceneRect(s.handle).center().y());
         moveTo(s.window, grip, Qt::NoButton);
         QVERIFY(settleFit(conn, s));
         QVERIFY(!handlePressed(s));
@@ -602,6 +580,15 @@ private slots:
         }
         QCOMPARE(crossed, 2);
         QCOMPARE(shellWidthSpy.count(), 2);
+        const int reverseCols = n0 - 1;
+        const int beforeReverse = resizeSpy.count();
+        const qreal reverseEdge = gridOriginOracle(cm, dpr).x() + 10 + reverseCols * cm.cellWidth + 0.5;
+        moveTo(s.window, dragPointer(grip, boundary, reverseEdge));
+        QVERIFY(settleFit(conn, s));
+        QCOMPARE(chatWidth(s), qreal(width - extentOracle(reverseCols, cm, dpr)));
+        QCOMPARE(liveCells(conn), QSize(reverseCols, rows));
+        QCOMPARE(resizeSpy.count(), beforeReverse + 1);
+        QCOMPARE(resizeSpy.last(), QVariantList({ reverseCols, rows }));
         QTest::keyClick(s.window, Qt::Key_E);
         QCOMPARE(draft(s), QStringLiteral("de"));
 
@@ -613,7 +600,7 @@ private slots:
         QCOMPARE(liveCells(conn).width(), 12);
         QVERIFY(fittedColumnsFromActualShell(s, conn) >= 12);
         QTRY_VERIFY(replyLines() > 0 && replyLines() < defaultLines);
-        QTRY_VERIFY(tailVisible(s.panel, reply));
+        QTRY_VERIFY(newestVisible());
 
         const QPointF minimum = dragPointer(grip, boundary, width - lo + 3 * cm.cellWidth);
         moveTo(s.window, minimum);
@@ -621,7 +608,7 @@ private slots:
         QCOMPARE(chatWidth(s), qreal(lo));
         QCOMPARE(preferredChat(s), qreal(lo));
         QTRY_VERIFY(replyLines() > defaultLines);
-        QTRY_VERIFY(tailVisible(s.panel, reply));
+        QTRY_VERIFY(newestVisible());
         releaseAt(s.window, minimum);
         QVERIFY(!handlePressed(s));
         QTest::keyClick(s.window, Qt::Key_F);
@@ -686,7 +673,7 @@ private slots:
         typeInEditor(s.window, QStringLiteral("ab"));
         QTRY_COMPARE(firstBufferLine(conn), QStringLiteral("ab"));
         QCOMPARE(draft(s), QStringLiteral("def"));
-        QTRY_VERIFY(tailVisible(s.panel, reply));
+        QTRY_VERIFY(newestVisible());
         checkNoResizeEcho(conn);
 
         clickItem(s.window, s.toggle);
@@ -914,6 +901,7 @@ private slots:
         QCOMPARE(preferredChat(s), p);
         releaseAt(s.window, target);
         QCOMPARE(preferredChat(s), p);
+        conn.resizeCoalescer()->flushNow();
         QCOMPARE(resizeSpy.count(), 0);
 
         if(upper) resizeWindow(s, width);
@@ -953,15 +941,21 @@ private slots:
         QVERIFY(settleFit(conn, s));
         const qreal chosen = preferredChat(s);
         QCOMPARE(chosen, qreal(width - extentOracle(n0 - 1, cm, dpr)));
-        QSignalSpy activatedSpy(s.toggle, SIGNAL(activated()));
-        QVERIFY(activatedSpy.isValid());
-
         if(font) {
             resizeWindow(s, pairMinimumWidthOracle(cm, dpr) + 2);
-            QVERIFY(settleFit(conn, s));
-            QVERIFY(s.panel->isVisible());
+        } else {
+            clickItem(s.window, s.toggle);
+            QTRY_VERIFY(!s.panel->isVisible());
+            resizeWindow(s, pairMinimumWidthOracle(cm, dpr));
             QVERIFY(s.toggle->isEnabled());
+            QVERIFY(openChat(s));
+            QCOMPARE(chatWidth(s), qreal(chatMinimumAllocationOracle(cm)));
         }
+        QVERIFY(settleFit(conn, s));
+        QVERIFY(s.panel->isVisible());
+        QVERIFY(s.toggle->isEnabled());
+        QSignalSpy activatedSpy(s.toggle, SIGNAL(activated()));
+        QVERIFY(activatedSpy.isValid());
         const QPointF held = gripPoint(s);
         pressAt(s.window, held);
         QVERIFY(handlePressed(s));

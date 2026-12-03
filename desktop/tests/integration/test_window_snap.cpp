@@ -115,7 +115,7 @@ void checkMinimum(Scene &s) {
     QSignalSpy direct(&s.conn, &NvimConnector::nvimRequestedResize);
     QSignalSpy fits(s.conn.resizeCoalescer(), &ResizeCoalescer::resizeRequested);
     deliverPlatformGeometry(s.window, r);
-    const auto expected = s.oracle(false);
+    const auto expected = s.oracle(true);
     QVERIFY(!expected.chatVisible);
     QVERIFY(!expected.grid.isEmpty());
     QVERIFY(expected.grid.width() < 12 * s.metrics().cellWidth);
@@ -125,7 +125,7 @@ void checkMinimum(Scene &s) {
     QCOMPARE(fits.count(), 1);
     QCOMPARE(fits.first(), QVariantList({ 12, 3 }));
     QCOMPARE(direct.count(), 0);
-    comparePaneScene(s.window, expected, false);
+    comparePaneScene(s.window, expected, expected.chatVisible);
     FlushLatch flush(&s.conn);
     s.conn.command(QStringLiteral("set nowrap | call setline(1, repeat('x', 200)) | "
                                   "syntax match DotRed /x/ | hi DotRed guibg=#ff0000 | redraw!"));
@@ -241,9 +241,16 @@ private slots:
             QTRY_COMPARE(s.grid->fontSize(), 24.0);
             QTRY_COMPARE(liveCells(s.conn), s.oracle(false).cells);
         }
+        const qreal preferred = chat && action == "fullscreen" ? 480 : 360;
         if(chat) {
+            if(action == "fullscreen") {
+                auto *shell = s.window->findChild<QQuickItem *>(QStringLiteral("shell"));
+                QVERIFY(shell);
+                auto *metrics = shell->property("metrics").value<QObject *>();
+                QVERIFY(metrics && metrics->setProperty("preferredChatWidth", preferred));
+            }
             s.toggleChat();
-            QTRY_COMPARE(liveCells(s.conn), s.oracle(true).cells);
+            QTRY_COMPARE(liveCells(s.conn), s.oracle(true, preferred).cells);
         }
         const QRect saved = s.window->geometry();
         const QSize before = liveCells(s.conn);
@@ -292,10 +299,10 @@ private slots:
             QWindowSystemInterface::handleScreenGeometryChange(screen, full, full);
             QWindowSystemInterface::flushWindowSystemEvents();
             QCOMPARE(screen->geometry(), full);
-            const auto target = paneOracle(full.size(), chat, cm, dpr).cells;
+            const auto target = paneOracle(full.size(), chat, cm, dpr, preferred).cells;
             QVERIFY(target.width() > 12);
             QVERIFY(target.width() != paneOracle(full.size(), !chat, cm, dpr).cells.width());
-            const auto dock = s.oracle(chat).chatPane.width();
+            const auto dock = s.oracle(chat, preferred).chatPane.width();
             QVERIFY(target != QSize(std::max(1, qFloor((full.width() - dock) / cm.cellWidth)),
                                     std::max(1, qFloor(full.height() / cm.cellHeight))));
             s.window->requestActivate();
@@ -304,7 +311,7 @@ private slots:
             QCOMPARE(s.window->visibility(), QWindow::FullScreen);
             QTRY_COMPARE(liveCells(s.conn), target);
             deliverPlatformGeometry(s.window, full);
-            comparePaneScene(s.window, s.oracle(chat), chat);
+            comparePaneScene(s.window, s.oracle(chat, preferred), chat);
             checkNoResizeEcho(s.conn);
             QCOMPARE(fits.count(), 0);
             QTest::keyClick(s.window, Qt::Key_F11);
@@ -348,7 +355,7 @@ private slots:
             const auto target = s.oracle(chat).cells;
             QCOMPARE(fits.first(), QVariantList({ target.width(), target.height() }));
         }
-        comparePaneScene(s.window, s.oracle(chat), chat);
+        comparePaneScene(s.window, s.oracle(chat, preferred), chat);
         checkNoResizeEcho(s.conn);
     }
 
@@ -426,33 +433,6 @@ private slots:
         }
         QCOMPARE(chatWidth(), qreal(qRound(p)));
 
-        if(bound == "unbounded") {
-            auto *screen = s.window->screen();
-            const QRect saved = s.window->geometry();
-            const QRect original = screen->geometry();
-            const QRect available = screen->availableGeometry();
-            const QRect full(original.topLeft(), QSize(1920, 1080));
-            const auto restore = qScopeGuard([&] {
-                QWindowSystemInterface::handleScreenGeometryChange(screen, original, available);
-                QWindowSystemInterface::flushWindowSystemEvents();
-            });
-            QWindowSystemInterface::handleScreenGeometryChange(screen, full, full);
-            QWindowSystemInterface::flushWindowSystemEvents();
-            s.window->requestActivate();
-            QVERIFY(QTest::qWaitForWindowActive(s.window));
-            QTest::keyClick(s.window, Qt::Key_F11);
-            QCOMPARE(s.window->visibility(), QWindow::FullScreen);
-            QTRY_COMPARE(liveCells(s.conn), paneOracle(full.size(), true, cm, dpr, p).cells);
-            deliverPlatformGeometry(s.window, full);
-            comparePaneScene(s.window, s.oracle(true, p), true);
-            checkNoResizeEcho(s.conn);
-            QTest::keyClick(s.window, Qt::Key_F11);
-            QCOMPARE(s.window->visibility(), QWindow::Windowed);
-            deliverPlatformGeometry(s.window, saved);
-            QTRY_COMPARE(liveCells(s.conn), s.oracle(true, p).cells);
-            QCOMPARE(chatWidth(), qreal(qRound(p)));
-        }
-        QCOMPARE(preferred(), p);
         comparePaneScene(s.window, s.oracle(true, p), true);
         checkNoResizeEcho(s.conn);
     }

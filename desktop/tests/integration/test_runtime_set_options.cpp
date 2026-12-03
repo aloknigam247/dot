@@ -118,12 +118,12 @@ private slots:
         QTest::mouseClick(window, Qt::LeftButton, {}, sceneRect(toggle).center().toPoint());
         QTRY_COMPARE(liveCells(conn), initial.cells);
         auto *handle = window->findChild<QQuickItem *>(QStringLiteral("chatResizeHandle"));
-        auto *metrics = window->findChild<QQuickItem *>(QStringLiteral("shell"))
-                            ->property("metrics")
-                            .value<QObject *>();
         auto *panel = window->findChild<QQuickItem *>(QStringLiteral("chatPanel"));
+        auto *shell = window->findChild<QQuickItem *>(QStringLiteral("shell"));
         QVERIFY2(handle, "chatResizeHandle not found in scene");
-        QVERIFY(metrics && panel);
+        QVERIFY(panel && shell);
+        auto *metrics = shell->property("metrics").value<QObject *>();
+        QVERIFY(metrics);
         const qreal preference = metrics->property("preferredChatWidth").toReal();
         const QPoint grip(qRound(sceneRect(handle).center().x()),
                           qRound(sceneRect(panel).center().y()));
