@@ -194,11 +194,31 @@ TestCase {
         const y = ui.handle.height / 2
         const content = ui.window.contentItem
         const center = ui.panel.x - ui.metrics.frameGap / 2
+        const grip = ui.handle.grip
+        const gripHeight = grip.height
+        const gripTop = (ui.handle.height - gripHeight) / 2
+        compare(gripHeight, Math.min(48, ui.handle.height))
         const offsets = [-1.5, -0.5, 0.5, 1.5]
         const points = []
-        for (const dy of [1, ui.panel.height / 2, ui.panel.height - 2]) {
+        const samples = []
+        function addPoint(dx, dy, kind) {
+            points.push(Qt.point(center + dx, ui.panel.y + dy))
+            samples.push(kind)
+        }
+        for (const dy of [1, gripTop - 1, ui.handle.height / 2, gripTop + gripHeight + 1,
+                          ui.panel.height - 2]) {
+            const insideGrip = dy >= gripTop && dy < gripTop + gripHeight
             for (const dx of offsets)
-                points.push(Qt.point(center + dx, ui.panel.y + dy))
+                addPoint(dx, dy, insideGrip && Math.abs(dx) < 1 ? "filled" : "outside")
+        }
+        for (const dy of [gripTop + 2, gripTop + gripHeight - 2]) {
+            addPoint(0, dy, "filled")
+            if ($expectedScaleFactor > 1) {
+                const cornerY = dy < ui.handle.height / 2 ? gripTop + 0.25
+                                                          : gripTop + gripHeight - 0.25
+                addPoint(-0.75, cornerY, "rounded")
+                addPoint(0.75, cornerY, "rounded")
+            }
         }
         function stripePixels() {
             const pixels = $cmdlineFixture.grabPixels(content, points)
@@ -213,12 +233,21 @@ TestCase {
         function checkStripe(highlighted) {
             const pixels = stripePixels()
             for (let i = 0; i < pixels.length; ++i) {
-                const onStripe = Math.abs(offsets[i % offsets.length]) < 1
-                if (onStripe)
-                    verify(!Qt.colorEqual(resting[i], colors.raised))
-                compare(pixels[i], highlighted && onStripe ? colors.raised : resting[i])
+                if (!highlighted || samples[i] === "outside")
+                    compare(pixels[i], resting[i])
+                else if (samples[i] === "filled")
+                    compare(pixels[i], colors.text)
+                else {
+                    // The item capture has a transparent gap; antialiased edge pixels are premultiplied.
+                    compare(resting[i].a, 0)
+                    const edge = pixels[i]
+                    verify(edge.a < 1)
+                    for (const channel of ["r", "g", "b"])
+                        fuzzyCompare(edge[channel], colors.text[channel] * edge.a, 1 / 255)
+                }
             }
         }
+        compare(grip.radius, grip.width / 2)
         checkStripe(false)
         mouseMove(ui.handle, x, y)
         tryVerify(function() { return ui.handle.containsMouse })
@@ -236,6 +265,22 @@ TestCase {
         compare(ui.window.width - ui.panel.x, allocation)
         compare(ui.metrics.preferredChatAllocation, preference)
         tryVerify(function() { return ui.input.activeFocus })
+    }
+
+    function test_resize_grip_short_height() {
+        const ui = makeMain()
+        ui.toggle.activate()
+        tryVerify(function() { return ui.handle.visible })
+        ui.handle.height = 12
+        compare(ui.handle.gripHeight, ui.handle.height)
+        compare(ui.handle.grip.height, 12)
+        mouseMove(ui.handle, ui.handle.width / 2, ui.handle.height / 2)
+        tryVerify(function() { return ui.handle.containsMouse })
+        const center = ui.panel.x - ui.metrics.frameGap / 2
+        const point = Qt.point(center, ui.panel.y + ui.handle.height / 2)
+        const pixels = $cmdlineFixture.grabPixels(ui.window.contentItem, [point])
+        compare(pixels.length, 1)
+        compare(pixels[0], $connector.colorPalette.text)
     }
 
     function test_resize_handle_ignores_non_left_drag() {

@@ -272,7 +272,9 @@ Window {
                                           && $connector.colorPalette.paneValid && $connector.colorPalette.chromeValid
         property bool canceling: false
         readonly property int displayedAllocation: window.width - chatPanel.x
+        readonly property real gripHeight: Math.min(48, height)
         property real grabOffset: 0
+        property alias grip: resizeGrip
         readonly property int hi: window.width - shell.metrics.editorMinimumExtent
         readonly property int lo: shell.metrics.chatMinimumAllocation
         x: chatPanel.x - shell.metrics.frameGap - shell.metrics.textInset
@@ -336,10 +338,13 @@ Window {
         }
 
         Rectangle {
+            id: resizeGrip
             x: shell.metrics.textInset + (shell.metrics.frameGap - shell.metrics.nestedGap) / 2
             width: shell.metrics.nestedGap
-            height: parent.height
-            color: chatResizeHandle.containsMouse || chatResizeHandle.pressed ? $connector.colorPalette.raised
+            height: parent.gripHeight
+            anchors.verticalCenter: parent.verticalCenter
+            radius: width / 2
+            color: chatResizeHandle.containsMouse || chatResizeHandle.pressed ? $connector.colorPalette.text
                                                                               : "transparent"
         }
     }
