@@ -352,7 +352,7 @@ private slots:
             moveTo(window, dragged);
             releaseAt(window, dragged);
             preferred = metrics->property("preferredChatAllocation").toReal();
-            QVERIFY(preferred != 360);
+            QVERIFY(preferred != kDefaultChatAllocation);
             QTRY_COMPARE(window->width() - sceneRect(panel).x(), qreal(qRound(preferred)));
             QCOMPARE(window->activeFocusItem(), input);
             const QSize beforeRestart = window->size();
@@ -520,8 +520,8 @@ private slots:
         const int hi = width - editorMinimumExtentOracle(cm, dpr);
         const int n0 = liveCells(conn).width();
         const int rows = liveCells(conn).height();
-        QCOMPARE(chatAllocation(s), 360.0);
-        QCOMPARE(preferredChat(s), 360.0);
+        QCOMPARE(chatAllocation(s), kDefaultChatAllocation);
+        QCOMPARE(preferredChat(s), kDefaultChatAllocation);
         QSignalSpy resizeSpy(conn.resizeCoalescer(), &ResizeCoalescer::resizeRequested);
         QSignalSpy shellWidthSpy(s.shell, &QQuickItem::widthChanged);
 
@@ -529,14 +529,14 @@ private slots:
         moveTo(s.window, grip, Qt::NoButton);
         QVERIFY(settleFit(conn, s));
         QVERIFY(!handlePressed(s));
-        QCOMPARE(chatAllocation(s), 360.0);
+        QCOMPARE(chatAllocation(s), kDefaultChatAllocation);
         QCOMPARE(resizeSpy.count(), 0);
 
         pressAt(s.window, grip);
         QVERIFY(handlePressed(s));
         QCOMPARE(s.window->activeFocusItem(), s.input);
-        QCOMPARE(preferredChat(s), 360.0);
-        QCOMPARE(chatAllocation(s), 360.0);
+        QCOMPARE(preferredChat(s), kDefaultChatAllocation);
+        QCOMPARE(chatAllocation(s), kDefaultChatAllocation);
         const qreal boundary = width - chatAllocation(s);
         const qreal stop = dragPointer(grip, boundary, columnMiddle(cm, dpr, n0 - 2)).x();
         int cols = n0;
@@ -559,7 +559,7 @@ private slots:
                 QCOMPARE(shellWidthSpy.count(), widthsBefore);
                 QCOMPARE(resizeSpy.count(), before);
             }
-            const qreal expected = cols == n0 ? 360.0 : width - extentOracle(cols, cm, dpr);
+            const qreal expected = cols == n0 ? kDefaultChatAllocation : width - extentOracle(cols, cm, dpr);
             QCOMPARE(chatAllocation(s), expected);
             QCOMPARE(preferredChat(s), expected);
             QCOMPARE(liveCells(conn), QSize(cols, rows));

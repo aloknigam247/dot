@@ -478,6 +478,43 @@ TestCase {
             .map(tag => ({ tag: tag }))
     }
 
+    function test_divider_drag_rewraps_without_following_newest() {
+        const ui = makeMain()
+        ui.toggle.activate()
+        tryVerify(() => ui.handle.visible && ui.input.activeFocus)
+        const list = findChild(ui.panel, "chatTranscript")
+        verify(list !== null)
+        for (let i = 0; i < 20; ++i)
+            list.model.appendBlock("system", i + " " + "wrapping reply ".repeat(20))
+        list.model.appendBlock("system", "newest")
+        tryVerify(() => newestVisible(list))
+
+        list.flickDeceleration = 200000
+        list.maximumFlickVelocity = 200000
+        list.flick(0, 200000)
+        tryVerify(() => !list.moving && list.atYBeginning)
+        verify(!newestVisible(list))
+        function firstLines() {
+            const first = list.itemAtIndex(0)
+            const message = first ? findChild(first, "chatMessage") : null
+            return message ? message.lineCount : 0
+        }
+        const before = firstLines()
+        verify(before > 1)
+        const content = ui.window.contentItem
+        const grip = ui.handle.mapToItem(content, ui.handle.width / 2, ui.handle.height / 2)
+        const target = grip.x - 12 * ui.metrics.cellWidth
+        mousePress(content, grip.x, grip.y)
+        verify(ui.handle.pressed)
+        mouseMove(content, target, grip.y, -1, Qt.LeftButton)
+        mouseRelease(content, target, grip.y)
+        tryVerify(() => firstLines() > 0 && firstLines() < before)
+        list.forceLayout()
+        wait(0)
+        verify(!list.atYEnd)
+        verify(!newestVisible(list))
+    }
+
     function test_transcript_follows_newest(data) {
         const ui = makeMain()
         const list = findChild(ui.panel, "chatTranscript")

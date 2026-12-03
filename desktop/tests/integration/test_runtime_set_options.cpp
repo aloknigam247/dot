@@ -170,7 +170,7 @@ private slots:
         const QSize inverse = windowSizeOracle(small.width(), small.height(), true, cm, dpr);
         const QSize editorOnly = windowSizeOracle(small.width(), small.height(), false, cm, dpr);
         QVERIFY(small != expected.cells);
-        QVERIFY(editorOnly.width() < 360);
+        QVERIFY(editorOnly.width() < kDefaultChatAllocation);
         QVERIFY(inverse.width() != 2 * editorOnly.width());
         resizeSpy.clear();
         conn.command(

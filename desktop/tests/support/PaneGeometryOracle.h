@@ -11,6 +11,8 @@
 
 namespace dot::test {
 
+inline constexpr int kDefaultChatAllocation = 360;
+
 struct PaneOracle {
     qreal bandHeight;
     QSize cells;
@@ -47,7 +49,7 @@ inline int pairMinimumWidthOracle(const CellMetrics &metrics, qreal dpr) {
 }
 
 inline PaneOracle paneOracle(QSizeF window, bool chatVisible, const CellMetrics &metrics, qreal dpr,
-                             qreal preferredChat = 360) {
+                             qreal preferredChat = kDefaultChatAllocation) {
     const bool visible = chatVisible && window.width() >= pairMinimumWidthOracle(metrics, dpr);
     const qreal hi = window.width() - editorMinimumExtentOracle(metrics, dpr);
     const qreal lo = chatMinimumAllocationOracle(metrics);
@@ -67,7 +69,7 @@ inline PaneOracle paneOracle(QSizeF window, bool chatVisible, const CellMetrics 
 }
 
 inline QSize windowSizeOracle(int cols, int rows, bool chatVisible, const CellMetrics &metrics,
-                              qreal dpr, qreal preferredChat = 360) {
+                              qreal dpr, qreal preferredChat = kDefaultChatAllocation) {
     const int extent = extentOracle(cols, metrics, dpr);
     const int chat = qRound(std::max<qreal>(preferredChat, chatMinimumAllocationOracle(metrics)));
     return { chatVisible ? std::max(extent, editorMinimumExtentOracle(metrics, dpr)) + chat

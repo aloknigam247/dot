@@ -40,17 +40,17 @@ struct Scene {
     CellMetrics metrics() const {
         return fontMetricsOracle(*grid, conn.linespace(), window->devicePixelRatio());
     }
-    PaneOracle oracle(bool chat, qreal preferred = 360) const {
+    PaneOracle oracle(bool chat, qreal preferred = kDefaultChatAllocation) const {
         return paneOracle(window->size(), chat, metrics(), window->devicePixelRatio(), preferred);
     }
-    QSize inverse(QSize cells, bool chat, qreal preferred = 360) const {
+    QSize inverse(QSize cells, bool chat, qreal preferred = kDefaultChatAllocation) const {
         return windowSizeOracle(cells.width(), cells.height(), chat, metrics(),
                                 window->devicePixelRatio(), preferred);
     }
     void toggleChat() {
         QTest::mouseClick(window, Qt::LeftButton, {}, sceneRect(toggle).center().toPoint());
     }
-    void requestFromNvim(QSize target, bool chat, int settleMs = 0, qreal preferred = 360) {
+    void requestFromNvim(QSize target, bool chat, int settleMs = 0, qreal preferred = kDefaultChatAllocation) {
         const QSize expected = inverse(target, chat, preferred);
         auto *focus = window->activeFocusItem();
         QVERIFY(focus);
@@ -252,7 +252,7 @@ private slots:
             QTRY_COMPARE(s.grid->fontSize(), 24.0);
             QTRY_COMPARE(liveCells(s.conn), s.oracle(false).cells);
         }
-        const qreal preferred = chat && action == "fullscreen" ? 480 : 360;
+        const qreal preferred = chat && action == "fullscreen" ? 480 : kDefaultChatAllocation;
         if(chat) {
             if(action == "fullscreen") {
                 auto *shell = s.window->findChild<QQuickItem *>(QStringLiteral("shell"));
@@ -402,7 +402,7 @@ private slots:
         const qreal dpr = s.window->devicePixelRatio();
         const auto cm = s.metrics();
         const qreal p = bound == "lower" ? chatMinimumAllocationOracle(cm) : 480;
-        QVERIFY(p != 360);
+        QVERIFY(p != kDefaultChatAllocation);
         QVERIFY(metrics->setProperty("preferredChatAllocation", p));
         QCOMPARE(chatWidth(), p);
         QTRY_COMPARE(liveCells(s.conn), s.oracle(true, p).cells);
