@@ -50,6 +50,7 @@ TestCase {
         verify(shell.metrics !== null && shell.metrics.grid !== null)
         return {
             grid: shell.metrics.grid,
+            handle: findChild(main, "chatResizeHandle"),
             icon: findChild(main, "chatIcon"),
             input: panel.inputField,
             metrics: shell.metrics,
@@ -94,14 +95,39 @@ TestCase {
 
     function test_chat_allocation_boundaries() {
         const m = make().metrics
-        for (const [width, allocation] of [[400, 200], [719, 359], [720, 360], [721, 360]]) {
-            compare(m.chatAllocation(width, true), allocation)
-            compare(m.chatAllocation(width, false), 0)
+        const emin = m.editorMinimumExtent
+        const lo = m.chatMinimumAllocation
+        const pair = m.pairMinimumWidth
+        compare(m.preferredChatAllocation, 360)
+        for (const width of [pair - 1, pair, pair + 1, 1200]) {
+            const hi = width - emin
+            for (const p of [lo - 1, lo, lo + 1, hi - 1, hi, hi + 1, 360]) {
+                m.preferredChatAllocation = p
+                const expected = width < pair ? 0 : p < lo ? lo : p > hi ? hi : p
+                compare(m.chatAllocation(width, true), expected, `width ${width} preference ${p}`)
+                compare(m.chatAllocation(width, false), 0)
+            }
         }
-        for (const [extent, width] of [[359, 718], [360, 720], [361, 721]]) {
-            compare(m.windowWidthForPaneExtent(extent, true), width)
-            compare(width - m.chatAllocation(width, true), extent)
-            compare(m.windowWidthForPaneExtent(extent, false), extent)
+        for (const p of [lo - 1, lo, lo + 1, 360, 1000]) {
+            m.preferredChatAllocation = p
+            const chat = Math.max(p, lo)
+            for (const extent of [emin - 1, emin, emin + 1, m.editorExtent(40)]) {
+                compare(m.windowWidthForPaneExtent(extent, false), extent)
+                const width = Math.max(extent, emin) + chat
+                compare(m.windowWidthForPaneExtent(extent, true), width)
+                if (extent >= emin)
+                    compare(width - m.chatAllocation(width, true), extent)
+            }
+            for (let c = 1; c < 12; ++c) {
+                const size = m.windowSizeForGrid(c, 3, true)
+                compare(size.width, emin + chat)
+                compare(m.cellsForWindow(size.width, size.height, true).width, 12)
+            }
+        }
+        for (let n = 12; 1200 - m.editorExtent(n) >= lo; ++n) {
+            const allocation = m.chatAllocationForEditorColumns(1200, n)
+            m.preferredChatAllocation = allocation
+            compare(m.cellsForWindow(1200, 780, true).width, n)
         }
         for (const size of [Qt.size(0, 0), Qt.size(10, 10),
                             m.windowSizeForGrid(11, 2, false), m.windowSizeForGrid(12, 3, false)]) {
@@ -112,9 +138,15 @@ TestCase {
             const size = m.windowSizeForGrid(cols, rows, visible)
             compare(m.cellsForWindow(size.width, size.height, visible), Qt.size(cols, rows))
         }
-        for (const visible of [false, true]) {
-            for (let c = 12; c < 300; ++c) roundTrip(c, 3, visible)
-            for (let r = 3; r < 100; ++r) roundTrip(12, r, visible)
+        m.preferredChatAllocation = 360
+        for (let c = 12; c < 300; ++c) roundTrip(c, 3, false)
+        for (let r = 3; r < 100; ++r) {
+            roundTrip(12, r, false)
+            roundTrip(12, r, true)
+        }
+        for (const p of [lo, 360, 1000]) {
+            m.preferredChatAllocation = p
+            for (let c = 12; c < 300; ++c) roundTrip(c, 3, true)
         }
     }
 
@@ -146,6 +178,168 @@ TestCase {
         compare(ui.toggle.Accessible.name, "Open chat")
         tryVerify(function() { return ui.grid.activeFocus })
         verify(!ui.toggle.activeFocus)
+    }
+
+    function test_resize_handle_paint() {
+        const ui = makeMain()
+        verify(ui.handle !== null)
+        verify(!ui.handle.visible)
+        ui.toggle.activate()
+        tryVerify(function() { return ui.input.activeFocus })
+        tryVerify(function() { return ui.handle.visible })
+        const colors = $connector.colorPalette
+        const allocation = ui.window.width - ui.panel.x
+        const preference = ui.metrics.preferredChatAllocation
+        const x = ui.handle.width / 2
+        const y = ui.handle.height / 2
+        const content = ui.window.contentItem
+        const center = ui.panel.x - ui.metrics.frameGap / 2
+        const grip = ui.handle.grip
+        const gripHeight = grip.height
+        const gripTop = (ui.handle.height - gripHeight) / 2
+        compare(gripHeight, Math.min(48, ui.handle.height))
+        const offsets = [-1.5, -0.5, 0.5, 1.5]
+        const points = []
+        const samples = []
+        function addPoint(dx, dy, kind) {
+            points.push(Qt.point(center + dx, ui.panel.y + dy))
+            samples.push(kind)
+        }
+        for (const dy of [1, gripTop - 1, ui.handle.height / 2, gripTop + gripHeight + 1,
+                          ui.panel.height - 2]) {
+            const insideGrip = dy >= gripTop && dy < gripTop + gripHeight
+            for (const dx of offsets)
+                addPoint(dx, dy, insideGrip && Math.abs(dx) < 1 ? "filled" : "outside")
+        }
+        for (const dy of [gripTop + 2, gripTop + gripHeight - 2]) {
+            addPoint(0, dy, "filled")
+            if ($expectedScaleFactor > 1) {
+                const cornerY = dy < ui.handle.height / 2 ? gripTop + 0.25
+                                                          : gripTop + gripHeight - 0.25
+                addPoint(-0.75, cornerY, "rounded")
+                addPoint(0.75, cornerY, "rounded")
+            }
+        }
+        function stripePixels() {
+            const pixels = $cmdlineFixture.grabPixels(content, points)
+            compare(pixels.length, points.length)
+            return pixels
+        }
+        mouseMove(ui.panel, ui.panel.width / 2, ui.panel.height / 2)
+        tryVerify(function() { return !ui.handle.containsMouse })
+        ui.handle.opacity = 0
+        const resting = stripePixels()
+        ui.handle.opacity = 1
+        function checkStripe(highlighted) {
+            const pixels = stripePixels()
+            for (let i = 0; i < pixels.length; ++i) {
+                if (!highlighted || samples[i] === "outside")
+                    compare(pixels[i], resting[i])
+                else if (samples[i] === "filled")
+                    compare(pixels[i], colors.text)
+                else {
+                    // The item capture has a transparent gap; antialiased edge pixels are premultiplied.
+                    compare(resting[i].a, 0)
+                    const edge = pixels[i]
+                    verify(edge.a < 1)
+                    for (const channel of ["r", "g", "b"])
+                        fuzzyCompare(edge[channel], colors.text[channel] * edge.a, 1 / 255)
+                }
+            }
+        }
+        compare(grip.radius, grip.width / 2)
+        checkStripe(false)
+        mouseMove(ui.handle, x, y)
+        tryVerify(function() { return ui.handle.containsMouse })
+        compare(ui.handle.cursorShape, Qt.SplitHCursor)
+        checkStripe(true)
+        compare(ui.window.width - ui.panel.x, allocation)
+        mousePress(ui.handle, x, y)
+        verify(ui.handle.pressed)
+        mouseMove(ui.handle, x, -1)
+        verify(ui.handle.pressed && !ui.handle.containsMouse)
+        checkStripe(true)
+        mouseRelease(ui.handle, x, -1)
+        verify(!ui.handle.pressed)
+        checkStripe(false)
+        compare(ui.window.width - ui.panel.x, allocation)
+        compare(ui.metrics.preferredChatAllocation, preference)
+        tryVerify(function() { return ui.input.activeFocus })
+    }
+
+    function test_resize_grip_short_height() {
+        const ui = makeMain()
+        ui.toggle.activate()
+        tryVerify(function() { return ui.handle.visible })
+        ui.handle.height = 12
+        compare(ui.handle.gripHeight, ui.handle.height)
+        compare(ui.handle.grip.height, 12)
+        mouseMove(ui.handle, ui.handle.width / 2, ui.handle.height / 2)
+        tryVerify(function() { return ui.handle.containsMouse })
+        const center = ui.panel.x - ui.metrics.frameGap / 2
+        const point = Qt.point(center, ui.panel.y + ui.handle.height / 2)
+        const pixels = $cmdlineFixture.grabPixels(ui.window.contentItem, [point])
+        compare(pixels.length, 1)
+        compare(pixels[0], $connector.colorPalette.text)
+    }
+
+    function test_resize_handle_ignores_non_left_drag() {
+        const ui = makeMain()
+        ui.toggle.activate()
+        tryVerify(function() { return ui.input.activeFocus && ui.handle.visible })
+        const allocation = ui.window.width - ui.panel.x
+        const preference = ui.metrics.preferredChatAllocation
+        const x = ui.handle.width / 2
+        const y = ui.handle.height / 2
+        const target = x - 2 * ui.metrics.cellWidth
+        for (const button of [Qt.MiddleButton, Qt.RightButton]) {
+            mousePress(ui.handle, x, y, button)
+            verify(!ui.handle.pressed)
+            mouseMove(ui.handle, target, y, -1, button)
+            mouseRelease(ui.handle, target, y, button)
+            compare(ui.window.width - ui.panel.x, allocation)
+            compare(ui.metrics.preferredChatAllocation, preference)
+        }
+    }
+
+    function test_minimum_chat_allocation_fits_transcript_glyph() {
+        const ui = makeMain()
+        const savedFont = $connector.guifont
+        try {
+            $connector.onOptionSet("guifont", "Cascadia Code:h1")
+            verify(ui.metrics.cellWidth <= 2)
+            ui.toggle.activate()
+            ui.panel.model.appendBlock("system", "M")
+            tryVerify(() => findChild(ui.panel, "chatMessage") !== null)
+            const message = findChild(ui.panel, "chatMessage")
+            const bubble = message.parent
+            function checkGaps(expected) {
+                compare(message.x, expected)
+                compare(bubble.width - message.x - message.width, expected)
+            }
+            const normal = ui.metrics.preferredChatAllocation
+            const outerInsets = ui.panel.width - bubble.width
+            checkGaps(6)
+            ui.metrics.preferredChatAllocation = ui.metrics.chatMinimumAllocation
+            compare(ui.window.width - ui.panel.x, ui.metrics.chatMinimumAllocation)
+            compare(bubble.width, ui.panel.width - outerInsets)
+            verify(message.width >= ui.metrics.cellWidth,
+                   `message width ${message.width}, cell ${ui.metrics.cellWidth}`)
+            ui.metrics.preferredChatAllocation = normal
+            checkGaps(6)
+
+            const partial = ui.metrics.cellWidth + 4
+            ui.panel.width = outerInsets + partial
+            compare(bubble.width, partial)
+            compare(message.width, ui.metrics.cellWidth)
+            checkGaps(2)
+            ui.panel.width = outerInsets - 1
+            compare(bubble.width, 0)
+            compare(message.width, 0)
+            checkGaps(0)
+        } finally {
+            $connector.onOptionSet("guifont", savedFont)
+        }
     }
 
     function test_toggle_paint_follows_selection() {
@@ -298,6 +492,43 @@ TestCase {
     function test_transcript_follows_newest_data() {
         return ["flicking", "hidden", "open", "resized", "resized_scrolled_away", "scrolled_away", "wheel"]
             .map(tag => ({ tag: tag }))
+    }
+
+    function test_divider_drag_rewraps_without_following_newest() {
+        const ui = makeMain()
+        ui.toggle.activate()
+        tryVerify(() => ui.handle.visible && ui.input.activeFocus)
+        const list = findChild(ui.panel, "chatTranscript")
+        verify(list !== null)
+        for (let i = 0; i < 20; ++i)
+            list.model.appendBlock("system", i + " " + "wrapping reply ".repeat(20))
+        list.model.appendBlock("system", "newest")
+        tryVerify(() => newestVisible(list))
+
+        list.flickDeceleration = 200000
+        list.maximumFlickVelocity = 200000
+        list.flick(0, 200000)
+        tryVerify(() => !list.moving && list.atYBeginning)
+        verify(!newestVisible(list))
+        function firstLines() {
+            const first = list.itemAtIndex(0)
+            const message = first ? findChild(first, "chatMessage") : null
+            return message ? message.lineCount : 0
+        }
+        const before = firstLines()
+        verify(before > 1)
+        const content = ui.window.contentItem
+        const grip = ui.handle.mapToItem(content, ui.handle.width / 2, ui.handle.height / 2)
+        const target = grip.x - 12 * ui.metrics.cellWidth
+        mousePress(content, grip.x, grip.y)
+        verify(ui.handle.pressed)
+        mouseMove(content, target, grip.y, -1, Qt.LeftButton)
+        mouseRelease(content, target, grip.y)
+        tryVerify(() => firstLines() > 0 && firstLines() < before)
+        list.forceLayout()
+        wait(0)
+        verify(!list.atYEnd)
+        verify(!newestVisible(list))
     }
 
     function test_transcript_follows_newest(data) {

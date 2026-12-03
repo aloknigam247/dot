@@ -21,35 +21,40 @@ struct Scene {
     NvimConnector conn;
     QQmlApplicationEngine engine;
     GridItem *grid = nullptr;
+    QQuickItem *input = nullptr;
     QQuickItem *toggle = nullptr;
     QQuickWindow *window = nullptr;
 
-    void load() {
+    bool load() {
         engine.rootContext()->setContextProperty(QStringLiteral("$connector"), &conn);
         engine.loadFromModule(QStringLiteral("Dot"), QStringLiteral("Main"));
-        QVERIFY(!engine.rootObjects().isEmpty());
+        if(engine.rootObjects().isEmpty()) return false;
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
-        QVERIFY(window);
+        if(!window) return false;
         grid = window->findChild<GridItem *>();
+        input = window->findChild<QQuickItem *>(QStringLiteral("chatInput"));
         toggle = window->findChild<QQuickItem *>(QStringLiteral("chatToggle"));
-        QVERIFY(grid && toggle);
+        return grid && input && toggle;
     }
 
     CellMetrics metrics() const {
         return fontMetricsOracle(*grid, conn.linespace(), window->devicePixelRatio());
     }
-    PaneOracle oracle(bool chat) const {
-        return paneOracle(window->size(), chat, metrics(), window->devicePixelRatio());
+    PaneOracle oracle(bool chat, qreal preferred = kDefaultChatAllocation) const {
+        return paneOracle(window->size(), chat, metrics(), window->devicePixelRatio(), preferred);
     }
-    QSize inverse(QSize cells, bool chat) const {
+    QSize inverse(QSize cells, bool chat, qreal preferred = kDefaultChatAllocation) const {
         return windowSizeOracle(cells.width(), cells.height(), chat, metrics(),
-                                window->devicePixelRatio());
+                                window->devicePixelRatio(), preferred);
     }
     void toggleChat() {
         QTest::mouseClick(window, Qt::LeftButton, {}, sceneRect(toggle).center().toPoint());
     }
-    void requestFromNvim(QSize target, bool chat, int settleMs = 0) {
-        const QSize expected = inverse(target, chat);
+    void requestFromNvim(QSize target, bool chat, int settleMs = 0,
+                         qreal preferred = kDefaultChatAllocation) {
+        const QSize expected = inverse(target, chat, preferred);
+        auto *focus = window->activeFocusItem();
+        QVERIFY(focus);
         QVERIFY(liveCells(conn) != target);
         QVERIFY(window->size() != expected);
         QSignalSpy fits(conn.resizeCoalescer(), &ResizeCoalescer::resizeRequested);
@@ -58,7 +63,10 @@ struct Scene {
         QTRY_COMPARE(liveCells(conn), target);
         QCOMPARE(window->size(), expected);
         deliverPlatformGeometry(window, window->geometry());
-        comparePaneScene(window, oracle(chat), chat);
+        const auto panes = oracle(chat, preferred);
+        QCOMPARE(panes.chatVisible, chat);
+        comparePaneScene(window, panes);
+        QCOMPARE(window->activeFocusItem(), focus);
         if(settleMs) QTest::qWait(settleMs);
         checkNoResizeEcho(conn);
         QCOMPARE(window->size(), expected);
@@ -74,9 +82,11 @@ void checkShortChat(Scene &s, bool zero) {
     rect.setHeight(qRound(band) + 8 + paneHeight);
     deliverPlatformGeometry(s.window, rect);
     const auto expected = s.oracle(true);
+    QVERIFY(expected.chatVisible);
     QCOMPARE(expected.chatPane.height(), qreal(paneHeight));
     if(!zero) QVERIFY(paneHeight > 4 && paneHeight < band + 4);
-    comparePaneScene(s.window, expected, true);
+    comparePaneScene(s.window, expected);
+    QCOMPARE(s.window->activeFocusItem(), s.input);
     if(zero) {
         auto *panel = s.window->findChild<QQuickItem *>(QStringLiteral("chatPanel"));
         QVERIFY(panel);
@@ -111,11 +121,12 @@ void checkShortChat(Scene &s, bool zero) {
 
 void checkMinimum(Scene &s) {
     auto r = s.window->geometry();
-    r.setSize({ 200, 100 });
+    r.setSize({ extentOracle(12, s.metrics(), s.window->devicePixelRatio()) - 1, 100 });
     QSignalSpy direct(&s.conn, &NvimConnector::nvimRequestedResize);
     QSignalSpy fits(s.conn.resizeCoalescer(), &ResizeCoalescer::resizeRequested);
     deliverPlatformGeometry(s.window, r);
     const auto expected = s.oracle(true);
+    QVERIFY(!expected.chatVisible);
     QVERIFY(!expected.grid.isEmpty());
     QVERIFY(expected.grid.width() < 12 * s.metrics().cellWidth);
     QVERIFY(expected.grid.height() < 3 * s.metrics().cellHeight);
@@ -124,7 +135,8 @@ void checkMinimum(Scene &s) {
     QCOMPARE(fits.count(), 1);
     QCOMPARE(fits.first(), QVariantList({ 12, 3 }));
     QCOMPARE(direct.count(), 0);
-    comparePaneScene(s.window, expected, true);
+    comparePaneScene(s.window, expected);
+    QCOMPARE(s.window->activeFocusItem(), s.grid);
     FlushLatch flush(&s.conn);
     s.conn.command(QStringLiteral("set nowrap | call setline(1, repeat('x', 200)) | "
                                   "syntax match DotRed /x/ | hi DotRed guibg=#ff0000 | redraw!"));
@@ -159,20 +171,21 @@ private slots:
     void shownWindowFitsActualGrid() {
         Scene s;
         QVERIFY(startTestNvim(s.conn));
-        s.load();
-        QVERIFY(s.window && QTest::qWaitForWindowExposed(s.window));
+        QVERIFY(s.load());
+        QVERIFY(QTest::qWaitForWindowExposed(s.window));
         const QSize cells = liveCells(s.conn);
         QVERIFY(!cells.isEmpty());
         QCOMPARE(s.window->size(), s.inverse(cells, false));
-        comparePaneScene(s.window, s.oracle(false), false);
+        comparePaneScene(s.window, s.oracle(false));
+        QCOMPARE(s.window->activeFocusItem(), s.grid);
         checkNoResizeEcho(s.conn);
     }
 
     void nvimSetColumnsAndLinesResizesWindow() {
         Scene s;
         QVERIFY(startTestNvim(s.conn));
-        s.load();
-        QVERIFY(s.window && QTest::qWaitForWindowExposed(s.window));
+        QVERIFY(s.load());
+        QVERIFY(QTest::qWaitForWindowExposed(s.window));
         const QSize boot = liveCells(s.conn);
         QVERIFY(boot.width() > 20);
         QVERIFY(boot.height() > 10);
@@ -205,8 +218,8 @@ private slots:
         QSignalSpy fits(s.conn.resizeCoalescer(), &ResizeCoalescer::resizeRequested);
         QList<QSize> flushes;
         connect(&s.conn, &NvimConnector::flush, this, [&] { flushes.append(liveCells(s.conn)); });
-        s.load();
-        QVERIFY(s.grid && s.window && s.toggle && !s.window->isVisible());
+        QVERIFY(s.load());
+        QVERIFY(!s.window->isVisible());
         qsizetype showFlush = -1;
         QSize firstGrid;
         // Main's QML flush handler runs before C++ connections, and the palette only becomes
@@ -240,9 +253,16 @@ private slots:
             QTRY_COMPARE(s.grid->fontSize(), 24.0);
             QTRY_COMPARE(liveCells(s.conn), s.oracle(false).cells);
         }
+        const qreal preferred = chat && action == "fullscreen" ? 480 : kDefaultChatAllocation;
         if(chat) {
+            if(action == "fullscreen") {
+                auto *shell = s.window->findChild<QQuickItem *>(QStringLiteral("shell"));
+                QVERIFY(shell);
+                auto *metrics = shell->property("metrics").value<QObject *>();
+                QVERIFY(metrics && metrics->setProperty("preferredChatAllocation", preferred));
+            }
             s.toggleChat();
-            QTRY_COMPARE(liveCells(s.conn), s.oracle(true).cells);
+            QTRY_COMPARE(liveCells(s.conn), s.oracle(true, preferred).cells);
         }
         const QRect saved = s.window->geometry();
         const QSize before = liveCells(s.conn);
@@ -291,10 +311,10 @@ private slots:
             QWindowSystemInterface::handleScreenGeometryChange(screen, full, full);
             QWindowSystemInterface::flushWindowSystemEvents();
             QCOMPARE(screen->geometry(), full);
-            const auto target = paneOracle(full.size(), chat, cm, dpr).cells;
+            const auto target = paneOracle(full.size(), chat, cm, dpr, preferred).cells;
             QVERIFY(target.width() > 12);
             QVERIFY(target.width() != paneOracle(full.size(), !chat, cm, dpr).cells.width());
-            const auto dock = s.oracle(chat).chatPane.width();
+            const auto dock = s.oracle(chat, preferred).chatPane.width();
             QVERIFY(target != QSize(std::max(1, qFloor((full.width() - dock) / cm.cellWidth)),
                                     std::max(1, qFloor(full.height() / cm.cellHeight))));
             s.window->requestActivate();
@@ -303,7 +323,8 @@ private slots:
             QCOMPARE(s.window->visibility(), QWindow::FullScreen);
             QTRY_COMPARE(liveCells(s.conn), target);
             deliverPlatformGeometry(s.window, full);
-            comparePaneScene(s.window, s.oracle(chat), chat);
+            comparePaneScene(s.window, s.oracle(chat, preferred));
+            QCOMPARE(s.window->activeFocusItem(), chat ? s.input : s.grid);
             checkNoResizeEcho(s.conn);
             QCOMPARE(fits.count(), 0);
             QTest::keyClick(s.window, Qt::Key_F11);
@@ -327,13 +348,15 @@ private slots:
             QCOMPARE(s.window->geometry(), saved);
         } else if(action == "minimum") {
             checkMinimum(s);
+            chat = false;
         } else if(action.startsWith("chat-")) {
             checkShortChat(s, action == "chat-zero");
         } else if(action == "empty") {
             QVERIFY(before.width() > 12 && before.height() > 3);
             deliverPlatformGeometry(s.window, QRect(saved.topLeft(), QSize(6, 6)));
             QVERIFY(s.oracle(false).grid.isEmpty());
-            comparePaneScene(s.window, s.oracle(false), false);
+            comparePaneScene(s.window, s.oracle(false));
+            QCOMPARE(s.window->activeFocusItem(), s.grid);
             s.conn.resizeCoalescer()->flushNow();
             QCOMPARE(fits.count(), 0);
             QCOMPARE(liveCells(s.conn), before);
@@ -346,7 +369,77 @@ private slots:
             const auto target = s.oracle(chat).cells;
             QCOMPARE(fits.first(), QVariantList({ target.width(), target.height() }));
         }
-        comparePaneScene(s.window, s.oracle(chat), chat);
+        const auto expected = s.oracle(chat, preferred);
+        QCOMPARE(expected.chatVisible, chat);
+        comparePaneScene(s.window, expected);
+        QCOMPARE(s.window->activeFocusItem(), chat ? s.input : s.grid);
+        checkNoResizeEcho(s.conn);
+    }
+
+    void nvimRequestKeepsChatPreference_data() {
+        QTest::addColumn<QString>("bound");
+        for(const auto *name: { "unbounded", "upper", "lower" })
+            QTest::newRow(name) << QString::fromLatin1(name);
+    }
+
+    void nvimRequestKeepsChatPreference() {
+        QFETCH(QString, bound);
+        Scene s;
+        QVERIFY(startTestNvim(s.conn));
+        QVERIFY(s.load());
+        QVERIFY(QTest::qWaitForWindowExposed(s.window));
+        auto *panel = s.window->findChild<QQuickItem *>(QStringLiteral("chatPanel"));
+        auto *shell = s.window->findChild<QQuickItem *>(QStringLiteral("shell"));
+        QVERIFY(panel && shell);
+        auto *metrics = shell->property("metrics").value<QObject *>();
+        QVERIFY(metrics);
+        const auto chatWidth = [&] { return s.window->width() - sceneRect(panel).x(); };
+        const auto preferred = [&] {
+            return metrics->property("preferredChatAllocation").toReal();
+        };
+        s.conn.command(QStringLiteral("set guifont=Cascadia\\ Code:h12"));
+        QTRY_COMPARE(s.grid->fontSize(), 12.0);
+        QTRY_COMPARE(liveCells(s.conn), s.oracle(false).cells);
+        s.toggleChat();
+        QTRY_COMPARE(liveCells(s.conn), s.oracle(true).cells);
+        const qreal dpr = s.window->devicePixelRatio();
+        const auto cm = s.metrics();
+        const qreal p = bound == "lower" ? chatMinimumAllocationOracle(cm) : 480;
+        QVERIFY(p != kDefaultChatAllocation);
+        QVERIFY(metrics->setProperty("preferredChatAllocation", p));
+        QCOMPARE(chatWidth(), p);
+        QTRY_COMPARE(liveCells(s.conn), s.oracle(true, p).cells);
+
+        if(bound == "upper") {
+            auto r = s.window->geometry();
+            r.setWidth(editorMinimumExtentOracle(cm, dpr) + qRound(p) - 3 * qCeil(cm.cellWidth));
+            QVERIFY(r.width() >= pairMinimumWidthOracle(cm, dpr));
+            deliverPlatformGeometry(s.window, r);
+            const int hi = r.width() - editorMinimumExtentOracle(cm, dpr);
+            QVERIFY(p > hi);
+            QTRY_COMPARE(liveCells(s.conn), s.oracle(true, p).cells);
+            QCOMPARE(chatWidth(), qreal(hi));
+        } else if(bound == "lower") {
+            s.conn.command(QStringLiteral("set guifont=Cascadia\\ Code:h16"));
+            QTRY_COMPARE(s.grid->fontSize(), 16.0);
+            const auto large = s.metrics();
+            QVERIFY(chatMinimumAllocationOracle(large) > p);
+            QVERIFY(s.window->width() >= pairMinimumWidthOracle(large, dpr));
+            QTRY_COMPARE(liveCells(s.conn), s.oracle(true, p).cells);
+            QCOMPARE(chatWidth(), qreal(chatMinimumAllocationOracle(large)));
+        }
+        s.requestFromNvim(liveCells(s.conn) + QSize(4, -2), true, 200, p);
+        QCOMPARE(preferred(), p);
+        if(bound == "lower") {
+            QCOMPARE(chatWidth(), qreal(chatMinimumAllocationOracle(s.metrics())));
+            s.conn.command(QStringLiteral("set guifont=Cascadia\\ Code:h12"));
+            QTRY_COMPARE(s.grid->fontSize(), 12.0);
+            QTRY_COMPARE(liveCells(s.conn), s.oracle(true, p).cells);
+        }
+        QCOMPARE(chatWidth(), qreal(qRound(p)));
+
+        comparePaneScene(s.window, s.oracle(true, p));
+        QCOMPARE(s.window->activeFocusItem(), s.input);
         checkNoResizeEcho(s.conn);
     }
 };

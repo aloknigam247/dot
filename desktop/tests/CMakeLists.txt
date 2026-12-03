@@ -177,7 +177,7 @@ target_link_libraries(test_user_smoke PRIVATE dot_libplugin Qt6::Quick)
 
 # Chat panel end-to-end also loads Main.qml and drives the focus chain via
 # mouse/key clicks — same QML registration link requirement.
-target_link_libraries(test_chat_panel PRIVATE dot_libplugin Qt6::Quick)
+target_link_libraries(test_chat_panel PRIVATE dot_libplugin Qt6::GuiPrivate Qt6::Quick)
 foreach(t test_chat_backend test_chat_panel)
     add_dependencies(${t} fake_copilot_bridge)
     target_compile_definitions(${t} PRIVATE DOT_FAKE_BRIDGE_PATH="$<TARGET_FILE:fake_copilot_bridge>")

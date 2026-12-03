@@ -1,5 +1,8 @@
 # Chat usage
 
+Drag the divider between the editor and chat to resize the pane. If the window becomes too narrow, chat closes;
+widen the window and reopen chat to return to your draft.
+
 ## Sending a prompt
 
 Open the chat pane, type a prompt, and press Enter. dot starts the Copilot CLI bridge (`dot_copilot_bridge.exe` beside

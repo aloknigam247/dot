@@ -25,6 +25,11 @@ Window {
     property bool _shown: false
     property bool _showSafetyExpired: false
     readonly property bool _startupFailed: $connector.startupError.length > 0
+    readonly property bool chatFits: width >= shell.metrics.pairMinimumWidth
+
+    onChatFitsChanged: {
+        if (!chatFits && chatPanel.visible) chatPanel.requestClose()
+    }
 
     Component.onCompleted: {
         if (_startupFailed) {
@@ -86,8 +91,8 @@ Window {
         window.visible = true
     }
 
-    // Invert the pane fit rather than adding the current chat width: a smaller
-    // requested window can cross the dock's half-window allocation threshold.
+    // Invert the pane fit rather than adding the current chat width: the current
+    // width may be clamped below the preferred width.
     function _applyNvimSize(cols, rows) {
         if (!_shown) return
         const size = shell.metrics.windowSizeForGrid(cols, rows, chatPanel.visible)
@@ -260,12 +265,96 @@ Window {
         onClosed: shell.focusGrid()
     }
 
+    MouseArea {
+        id: chatResizeHandle
+        objectName: "chatResizeHandle"
+        readonly property bool available: chatPanel.visible && chatPanel.enabled && window.chatFits
+                                          && $connector.colorPalette.paneValid && $connector.colorPalette.chromeValid
+        property bool canceling: false
+        readonly property int displayedAllocation: window.width - chatPanel.x
+        readonly property real gripHeight: Math.min(48, height)
+        property real grabOffset: 0
+        property alias grip: resizeGrip
+        readonly property int hi: window.width - shell.metrics.editorMinimumExtent
+        readonly property int lo: shell.metrics.chatMinimumAllocation
+        x: chatPanel.x - shell.metrics.frameGap - shell.metrics.textInset
+        y: chatPanel.y
+        width: shell.metrics.frameGap + shell.metrics.textInset + shell.metrics.nestedGap
+        height: chatPanel.height
+        acceptedButtons: Qt.LeftButton
+        cursorShape: Qt.SplitHCursor
+        enabled: available
+        hoverEnabled: true
+        preventStealing: true
+        visible: available && !canceling
+
+        Accessible.description: qsTr("Chat width %1 pixels, minimum %2, maximum %3")
+                                    .arg(chatPanel.width)
+                                    .arg(lo - shell.metrics.frameGap)
+                                    .arg(hi - shell.metrics.frameGap)
+        Accessible.name: qsTr("Resize chat")
+        Accessible.role: Accessible.Grip
+
+        function cancelDrag() {
+            if (!pressed) return
+            // Hiding removes the grab; the button stays inert until a fresh press.
+            canceling = true
+            Qt.callLater(function() { chatResizeHandle.canceling = false })
+        }
+
+        function setChatAllocation(candidate: real) {
+            const allocation = shell.metrics.clampChatAllocation(window.width, candidate)
+            if (allocation !== displayedAllocation) shell.metrics.preferredChatAllocation = allocation
+        }
+
+        onPressed: (mouse) => {
+            grabOffset = mapToItem(null, mouse.x, 0).x - chatPanel.x
+        }
+        onPositionChanged: (mouse) => {
+            if (!pressed) return
+            const edge = mapToItem(null, mouse.x, 0).x - grabOffset
+            // Physical limits come first: the minimum fitted columns can leave unused pixels.
+            if (edge <= window.width - hi) {
+                setChatAllocation(hi)
+            } else if (edge >= window.width - lo) {
+                setChatAllocation(lo)
+            } else {
+                const target = shell.metrics.cellsForWindow(edge, window.height, false).width
+                const current = shell.metrics.grid.cellsForSize(Qt.size(shell.width, shell.height)).width
+                if (target !== current)
+                    setChatAllocation(shell.metrics.chatAllocationForEditorColumns(window.width, target))
+            }
+        }
+
+        Connections {
+            target: window
+            function onWidthChanged() { chatResizeHandle.cancelDrag() }
+            function onXChanged() { chatResizeHandle.cancelDrag() }
+        }
+
+        Connections {
+            target: shell.metrics.grid
+            function onFontChanged() { chatResizeHandle.cancelDrag() }
+        }
+
+        Rectangle {
+            id: resizeGrip
+            x: shell.metrics.textInset + (shell.metrics.frameGap - shell.metrics.nestedGap) / 2
+            width: shell.metrics.nestedGap
+            height: parent.gripHeight
+            anchors.verticalCenter: parent.verticalCenter
+            radius: width / 2
+            color: chatResizeHandle.containsMouse || chatResizeHandle.pressed ? $connector.colorPalette.text
+                                                                              : "transparent"
+        }
+    }
+
     NeutralButton {
         id: chatToggle
         objectName: "chatToggle"
         Accessible.name: chatPanel.visible ? qsTr("Close chat") : qsTr("Open chat")
         activeFocusOnTab: false
-        enabled: visible
+        enabled: visible && (chatPanel.visible || window.chatFits)
         iconOnly: true
         implicitHeight: metrics.topBandHeight
         metrics: shell.metrics

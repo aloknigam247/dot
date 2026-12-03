@@ -9,6 +9,7 @@
 #include <QtTest>
 #include <QVariant>
 
+#include <memory>
 #include <optional>
 
 #include "GridModel.h"
@@ -72,18 +73,21 @@ inline bool waitForAttach(NvimConnector *conn, int timeoutMs = 5000) {
 // callback fires. Returns nullopt on timeout or if the variable is unset.
 inline std::optional<QVariant> getVarSync(NvimConnector &conn, const QString &name,
                                           int timeoutMs = 3000) {
-    std::optional<QVariant> result;
-    bool done = false;
-    conn.getVar(name, [&](std::optional<QVariant> v) {
-        result = std::move(v);
-        done = true;
+    struct Reply {
+        bool done = false;
+        std::optional<QVariant> value;
+    };
+    const auto reply = std::make_shared<Reply>();
+    conn.getVar(name, [reply](std::optional<QVariant> v) {
+        reply->value = std::move(v);
+        reply->done = true;
     });
     QElapsedTimer t;
     t.start();
-    while(!done && t.elapsed() < timeoutMs) {
+    while(!reply->done && t.elapsed() < timeoutMs) {
         QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
     }
-    return done ? result : std::nullopt;
+    return reply->value;
 }
 
 // Evaluates a vimscript expression by round-tripping it through a scratch global.

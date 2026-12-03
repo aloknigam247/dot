@@ -94,7 +94,7 @@ Rectangle {
                     id: bubble
                     x: 8
                     y: 2
-                    width: parent.width - 16
+                    width: Math.max(0, parent.width - 2 * x)
                     height: msg.implicitHeight + 12
                     radius: 6
                     color: block.author === "user" ? "#0e4429"
@@ -104,9 +104,9 @@ Rectangle {
                     Text {
                         id: msg
                         objectName: "chatMessage"
-                        x: 6
+                        x: Math.max(0, Math.min(6, (parent.width - panel.metrics.cellWidth) / 2))
                         y: 6
-                        width: parent.width - 12
+                        width: parent.width - 2 * x
                         text: block.text
                         // Plain text only — never interpret user input as rich
                         // text / HTML.
