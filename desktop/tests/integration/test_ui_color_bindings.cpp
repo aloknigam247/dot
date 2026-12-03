@@ -657,6 +657,17 @@ end)
         const QPoint grip(qRound(sceneRect(handle).center().x()),
                           qRound(sceneRect(ui.panel).center().y()));
         const QPoint stale = grip - QPoint(40, 0);
+        const auto checkGripRecovery = [&] {
+            QTRY_VERIFY(handle->isVisible() && handle->isEnabled());
+            QVERIFY(!handle->property("pressed").toBool());
+            QTest::mouseMove(ui.window, stale);
+            QTest::mouseRelease(ui.window, Qt::LeftButton, {}, stale);
+            QCOMPARE(metrics->property("preferredChatWidth").toReal(), preference);
+            QCOMPARE(chatWidth(), allocation);
+            QVERIFY(ui.panel->isVisible());
+            QCOMPARE(ui.input->property("text").toString(), QStringLiteral("dx"));
+            QCOMPARE(ui.window->activeFocusItem(), ui.input);
+        };
         QTest::keyClick(ui.window, Qt::Key_D);
         QCOMPARE(ui.input->property("text").toString(), QStringLiteral("d"));
         QVERIFY(handle->isVisible() && handle->property("enabled").toBool());
@@ -703,16 +714,8 @@ end)
         QCOMPARE(ui.editorPane->opacity(), qreal(1));
         QCOMPARE(shell->opacity(), qreal(1));
         QCOMPARE(ui.input->property("color").value<QColor>(), QColor("#b5e3c9"));
-        QCOMPARE(ui.window->activeFocusItem(), ui.input);
-        QTRY_VERIFY(handle->isVisible() && handle->property("enabled").toBool());
-        QVERIFY(!handle->property("pressed").toBool());
-        QTest::mouseMove(ui.window, stale);
-        QTest::mouseRelease(ui.window, Qt::LeftButton, {}, stale);
-        QCOMPARE(metrics->property("preferredChatWidth").toReal(), preference);
-        QCOMPARE(chatWidth(), allocation);
-        QVERIFY(ui.panel->isVisible());
-        QCOMPARE(ui.input->property("text").toString(), QStringLiteral("dx"));
-        QCOMPARE(ui.window->activeFocusItem(), ui.input);
+        checkGripRecovery();
+        if(QTest::currentTestFailed()) return;
 
         QTest::mousePress(ui.window, Qt::LeftButton, {}, grip);
         QVERIFY(handle->property("pressed").toBool());
@@ -729,15 +732,7 @@ end)
         QCOMPARE(metrics->property("preferredChatWidth").toReal(), preference);
         ui.conn.command(QStringLiteral("doautocmd ColorScheme"));
         QTRY_VERIFY(colors->chromeValid());
-        QTRY_VERIFY(handle->isVisible() && handle->property("enabled").toBool());
-        QVERIFY(!handle->property("pressed").toBool());
-        QTest::mouseMove(ui.window, stale);
-        QTest::mouseRelease(ui.window, Qt::LeftButton, {}, stale);
-        QCOMPARE(metrics->property("preferredChatWidth").toReal(), preference);
-        QCOMPARE(chatWidth(), allocation);
-        QVERIFY(ui.panel->isVisible());
-        QCOMPARE(ui.input->property("text").toString(), QStringLiteral("dx"));
-        QCOMPARE(ui.window->activeFocusItem(), ui.input);
+        checkGripRecovery();
     }
 
     void restartDropsColorsAndReinitializesTheProvider() {

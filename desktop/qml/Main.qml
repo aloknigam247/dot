@@ -298,7 +298,7 @@ Window {
         }
 
         function setChatWidth(w) {
-            if (!pressed || !window.chatFits) return
+            if (!window.chatFits) return
             const width = Math.round(Math.max(lo, Math.min(hi, w)))
             if (width !== displayedWidth) shell.metrics.preferredChatWidth = width
         }

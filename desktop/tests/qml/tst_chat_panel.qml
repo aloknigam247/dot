@@ -208,7 +208,11 @@ TestCase {
             compare(pixels.length, points.length)
             return pixels
         }
+        mouseMove(ui.panel, ui.panel.width / 2, ui.panel.height / 2)
+        tryVerify(function() { return !ui.handle.containsMouse })
+        ui.handle.opacity = 0
         const resting = stripePixels()
+        ui.handle.opacity = 1
         verify(!Qt.colorEqual(resting[1], colors.raised))
         function checkStripe(centerColor) {
             const pixels = stripePixels()
@@ -216,6 +220,7 @@ TestCase {
             compare(pixels[1], centerColor)
             compare(pixels[2], resting[2])
         }
+        checkStripe(resting[1])
         mouseMove(ui.handle, x, y)
         tryVerify(function() { return ui.handle.containsMouse })
         compare(ui.handle.cursorShape, Qt.SplitHCursor)
@@ -232,6 +237,25 @@ TestCase {
         compare(ui.window.width - ui.panel.x, allocation)
         compare(ui.metrics.preferredChatWidth, preference)
         tryVerify(function() { return ui.input.activeFocus })
+    }
+
+    function test_resize_handle_ignores_non_left_drag() {
+        const ui = makeMain()
+        ui.toggle.activate()
+        tryVerify(function() { return ui.input.activeFocus && ui.handle.visible })
+        const allocation = ui.window.width - ui.panel.x
+        const preference = ui.metrics.preferredChatWidth
+        const x = ui.handle.width / 2
+        const y = ui.handle.height / 2
+        const target = x - 2 * ui.metrics.cellWidth
+        for (const button of [Qt.MiddleButton, Qt.RightButton]) {
+            mousePress(ui.handle, x, y, button)
+            verify(!ui.handle.pressed)
+            mouseMove(ui.handle, target, y, -1, button)
+            mouseRelease(ui.handle, target, y, button)
+            compare(ui.window.width - ui.panel.x, allocation)
+            compare(ui.metrics.preferredChatWidth, preference)
+        }
     }
 
     function test_toggle_paint_follows_selection() {

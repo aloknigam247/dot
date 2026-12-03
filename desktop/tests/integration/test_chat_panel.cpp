@@ -182,16 +182,10 @@ qreal columnMiddle(const CellMetrics &cm, qreal dpr, qreal cols) {
 }
 
 bool settleFit(NvimConnector &conn, const Scene &s) {
-    QTest::qWait(1);
-    QTest::qWait(1);
+    conn.resizeCoalescer()->flushNow();
     return waitUntil([&] {
         return liveCells(conn) == cellsOracle(s.shell->size(), sceneMetrics(s, conn));
     }, 5000);
-}
-
-qsizetype drainedResizeCount(NvimConnector &conn, const QSignalSpy &spy) {
-    conn.resizeCoalescer()->flushNow();
-    return spy.count();
 }
 
 bool setFont(NvimConnector &conn, const GridItem &grid, int points) {
@@ -221,12 +215,12 @@ void typeInEditor(QQuickWindow *window, const QString &text) {
     QTest::keyClick(window, Qt::Key_Escape);
 }
 
-bool tailVisible(QQuickItem *panel, const QString &text) {
+bool messageVisible(QQuickItem *panel, const QString &text) {
     auto *transcript = panel->findChild<QQuickItem *>(QStringLiteral("chatTranscript"));
     auto *message = findTextItem(panel, text);
     if(!transcript || !message || !message->isVisible()) return false;
-    const auto bottom = message->mapToItem(transcript, QPointF(0, message->height())).y();
-    return bottom > 0 && bottom <= transcript->height();
+    const auto rect = message->mapRectToItem(transcript, message->boundingRect());
+    return !rect.isEmpty() && transcript->boundingRect().contains(rect);
 }
 
 } // namespace
@@ -521,7 +515,7 @@ private slots:
         const QString reply = QStringLiteral("wrapping reply ").repeated(80);
         model->appendBlock(QStringLiteral("assistant"), reply);
         model->appendBlock(QStringLiteral("system"), QStringLiteral("Turn complete"));
-        const auto newestVisible = [&] { return tailVisible(s.panel, model->textAt(model->count() - 1)); };
+        const auto newestVisible = [&] { return messageVisible(s.panel, model->textAt(model->count() - 1)); };
         QTest::keyClick(s.window, Qt::Key_D);
         QCOMPARE(draft(s), QStringLiteral("d"));
         QVERIFY(settleFit(conn, s));
@@ -551,7 +545,7 @@ private slots:
         QVERIFY(settleFit(conn, s));
         QVERIFY(!handlePressed(s));
         QCOMPARE(chatWidth(s), 360.0);
-        QCOMPARE(drainedResizeCount(conn, resizeSpy), 0);
+        QCOMPARE(resizeSpy.count(), 0);
 
         pressAt(s.window, grip);
         QVERIFY(handlePressed(s));
@@ -566,18 +560,19 @@ private slots:
             const int before = resizeSpy.count();
             const auto widthsBefore = shellWidthSpy.count();
             moveTo(s.window, QPointF(x, grip.y()));
-            QVERIFY(settleFit(conn, s));
             const qreal b = x - grip.x() + boundary;
             const int target = std::min(
                 n0, qFloor((b - gridOriginOracle(cm, dpr).x() - 10) / cm.cellWidth + 1e-6));
             if(target != cols) {
                 cols = target;
                 ++crossed;
-                QCOMPARE(resizeSpy.count(), before + 1);
+                QTRY_COMPARE(resizeSpy.count(), before + 1);
                 QCOMPARE(resizeSpy.last(), QVariantList({ cols, rows }));
+                QTRY_COMPARE(liveCells(conn), QSize(cols, rows));
             } else {
+                QVERIFY(settleFit(conn, s));
                 QCOMPARE(shellWidthSpy.count(), widthsBefore);
-                QCOMPARE(drainedResizeCount(conn, resizeSpy), before);
+                QCOMPARE(resizeSpy.count(), before);
             }
             const qreal expected = cols == n0 ? 360.0 : width - extentOracle(cols, cm, dpr);
             QCOMPARE(chatWidth(s), expected);
@@ -607,7 +602,7 @@ private slots:
         QCOMPARE(chatWidth(s), qreal(width - extentOracle(reverseCols, cm, dpr)));
         QVERIFY(settleFit(conn, s));
         QCOMPARE(liveCells(conn), acked);
-        QCOMPARE(drainedResizeCount(conn, resizeSpy), beforeReverse + 1);
+        QCOMPARE(resizeSpy.count(), beforeReverse + 1);
         QTest::keyClick(s.window, Qt::Key_E);
         QCOMPARE(draft(s), QStringLiteral("de"));
 
@@ -651,12 +646,12 @@ private slots:
         QVERIFY(settleFit(conn, s));
         QCOMPARE(chatWidth(s), qreal(narrowHi));
         QCOMPARE(liveCells(conn).width(), 12);
-        QCOMPARE(drainedResizeCount(conn, resizeSpy), emitted);
+        QCOMPARE(resizeSpy.count(), emitted);
         moveTo(s.window, beyond);
         QVERIFY(settleFit(conn, s));
         QCOMPARE(chatWidth(s), qreal(narrowHi));
         QCOMPARE(liveCells(conn).width(), 12);
-        QCOMPARE(drainedResizeCount(conn, resizeSpy), emitted);
+        QCOMPARE(resizeSpy.count(), emitted);
         releaseAt(s.window, beyond);
         resizeWindow(s, width);
         QVERIFY(settleFit(conn, s));
@@ -771,7 +766,7 @@ private slots:
         QCOMPARE(preferredChat(s), preference);
         QCOMPARE(chatWidth(s), oneColumn);
         QCOMPARE(liveCells(conn), cells);
-        QCOMPARE(drainedResizeCount(conn, resizeSpy), emitted);
+        QCOMPARE(resizeSpy.count(), emitted);
         QVERIFY(!handlePressed(s));
         releaseAt(s.window, stale);
 
@@ -827,6 +822,7 @@ private slots:
         }
         QTRY_VERIFY(!handlePressed(s));
         QCOMPARE(s.window->mouseGrabberItem(), nullptr);
+        QTRY_VERIFY(s.handle->isVisible());
         QVERIFY(settleFit(conn, s));
         const auto changed = sceneMetrics(s, conn);
         QVERIFY(s.window->width() >= pairMinimumWidthOracle(changed, dpr));
@@ -842,7 +838,7 @@ private slots:
         QVERIFY(!handlePressed(s));
         QCOMPARE(preferredChat(s), p0);
         QCOMPARE(chatWidth(s), expected);
-        QCOMPARE(drainedResizeCount(conn, resizeSpy), emitted);
+        QCOMPARE(resizeSpy.count(), emitted);
         releaseAt(s.window, stale);
         QCOMPARE(preferredChat(s), p0);
         if(change == QStringLiteral("shrink")) {
@@ -922,7 +918,8 @@ private slots:
         QCOMPARE(preferredChat(s), p);
         releaseAt(s.window, target);
         QCOMPARE(preferredChat(s), p);
-        QCOMPARE(drainedResizeCount(conn, resizeSpy), 0);
+        conn.resizeCoalescer()->flushNow();
+        QCOMPARE(resizeSpy.count(), 0);
 
         if(upper) resizeWindow(s, width);
         else QVERIFY(setFont(conn, *s.grid, 12));
