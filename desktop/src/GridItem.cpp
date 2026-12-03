@@ -231,7 +231,7 @@ int GridItem::rowAt(qreal y) const {
 QSize GridItem::cellsForSize(const QSizeF &size) const {
     // A snapped origin can leave an integral cell count a few ulps below its boundary.
     constexpr qreal tolerance = 1e-6;
-    return { std::max(12, qFloor((size.width() / m_cellWidth) + tolerance)),
+    return { std::max(minimumColumns(), qFloor((size.width() / m_cellWidth) + tolerance)),
              std::max(3, qFloor((size.height() / m_cellHeight) + tolerance)) };
 }
 

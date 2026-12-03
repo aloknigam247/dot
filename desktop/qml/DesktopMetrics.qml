@@ -6,10 +6,10 @@ QtObject {
 
     readonly property real cellBaseline: grid.cellBaseline
     readonly property real cellWidth: grid.cellWidth
-    readonly property int chatMinimumAllocation: Math.ceil(12 * cellWidth + frameGap + 2 * textInset)
+    readonly property int chatMinimumAllocation: Math.ceil(grid.minimumColumns * cellWidth + frameGap + 2 * textInset)
     readonly property real cornerRadius: 4
     readonly property real cursorCornerRadius: 2
-    readonly property int editorMinimumExtent: editorExtent(12)
+    readonly property int editorMinimumExtent: editorExtent(grid.minimumColumns)
     readonly property real frameGap: 4
     readonly property real iconSize: textFont.pixelSize * 6 / 7
     readonly property real nestedGap: 2

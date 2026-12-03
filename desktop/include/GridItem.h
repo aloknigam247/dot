@@ -36,6 +36,7 @@ class GridItem : public QQuickItem {
     Q_PROPERTY(bool debugOverlay READ debugOverlay WRITE setDebugOverlay NOTIFY debugOverlayChanged)
     Q_PROPERTY(QFont textFont READ textFont NOTIFY fontChanged)
     Q_PROPERTY(qreal metricsDpr READ metricsDpr NOTIFY fontChanged)
+    Q_PROPERTY(int minimumColumns READ minimumColumns CONSTANT)
 
 public:
     explicit GridItem(QQuickItem *parent = nullptr);
@@ -57,6 +58,7 @@ public:
     qreal cellHeight() const { return m_cellHeight; }
     qreal baseline() const { return m_baseline; }
     qreal metricsDpr() const { return m_metricsDpr; }
+    static constexpr int minimumColumns() { return 12; }
 
     bool debugOverlay() const { return m_debugOverlay; }
     void setDebugOverlay(bool v);

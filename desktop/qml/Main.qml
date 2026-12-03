@@ -309,7 +309,7 @@ Window {
         onPositionChanged: (mouse) => {
             if (!pressed) return
             const edge = mapToItem(null, mouse.x, 0).x - grabOffset
-            // Physical limits come first: 12 fitted columns can leave unused pixels.
+            // Physical limits come first: the minimum fitted columns can leave unused pixels.
             if (edge <= window.width - hi) {
                 setChatWidth(hi)
             } else if (edge >= window.width - lo) {
