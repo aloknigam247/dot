@@ -182,16 +182,26 @@ private slots:
 
         const QPointF fresh(sceneRect(handle).center().x(), sceneRect(panel).center().y());
         const qreal boundary = sceneRect(panel).x();
-        const qreal middle =
-            gridOriginOracle(cm, dpr).x() + 10 + (small.width() - 0.5) * cm.cellWidth;
-        const QPoint target = (fresh + QPointF(middle - boundary, 0)).toPoint();
-        QTest::mousePress(window, Qt::LeftButton, {}, fresh.toPoint());
+        const qreal origin = gridOriginOracle(cm, dpr).x();
+        const qreal snap = origin - 10;
+        QVERIFY(snap > 0);
+        const qreal threshold = origin + 10 + small.width() * cm.cellWidth;
+        const QPointF above = fresh + QPointF(threshold + snap / 2 - boundary, 0);
+        const QPointF below = fresh + QPointF(threshold - snap / 2 - boundary, 0);
+        pressAt(window, fresh);
         QVERIFY(handle->property("pressed").toBool());
-        QTest::mouseMove(window, target);
-        QTest::mouseRelease(window, Qt::LeftButton, {}, target);
+        moveTo(window, above);
+        conn.resizeCoalescer()->flushNow();
+        QCOMPARE(resizeSpy.count(), 0);
+        QCOMPARE(sceneRect(panel).x(), boundary);
+        QCOMPARE(liveCells(conn), small);
+        moveTo(window, below);
         QTRY_COMPARE(liveCells(conn), QSize(small.width() - 1, small.height()));
         QCOMPARE(window->width() - sceneRect(panel).x(),
                  qreal(window->width() - extentOracle(small.width() - 1, cm, dpr)));
+        releaseAt(window, below);
+        QCOMPARE(resizeSpy.count(), 1);
+        QCOMPARE(resizeSpy.first(), QVariantList({ small.width() - 1, small.height() }));
     }
 
     void guifontPropagatesThroughQmlScene() {

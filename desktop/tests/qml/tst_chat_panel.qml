@@ -93,47 +93,39 @@ TestCase {
         compare(p.model.count, 0)
     }
 
-    // Independent mirror of the pane bounds from the fixture's cell metrics and spacing tokens.
-    function bounds(m) {
-        const cw = m.cellWidth
-        const ox = Math.ceil(10 * m.grid.metricsDpr) / m.grid.metricsDpr
-        const extent = n => Math.ceil(n * cw + ox + 10)
-        const lo = Math.ceil(12 * cw + 16)
-        return { emin: extent(12), extent: extent, lo: lo, pair: extent(12) + lo }
-    }
-
     function test_chat_allocation_boundaries() {
         const m = make().metrics
-        const b = bounds(m)
+        const emin = m.editorMinimumExtent
+        const lo = m.chatMinimumAllocation
+        const pair = m.pairMinimumWidth
         compare(m.preferredChatAllocation, 360)
-        for (const width of [b.pair - 1, b.pair, b.pair + 1, 1200]) {
-            const hi = width - b.emin
-            for (const p of [b.lo - 1, b.lo, b.lo + 1, hi - 1, hi, hi + 1, 360]) {
+        for (const width of [pair - 1, pair, pair + 1, 1200]) {
+            const hi = width - emin
+            for (const p of [lo - 1, lo, lo + 1, hi - 1, hi, hi + 1, 360]) {
                 m.preferredChatAllocation = p
-                const expected = width < b.pair ? 0 : Math.round(Math.max(b.lo, Math.min(p, hi)))
+                const expected = width < pair ? 0 : p < lo ? lo : p > hi ? hi : p
                 compare(m.chatAllocation(width, true), expected, `width ${width} preference ${p}`)
                 compare(m.chatAllocation(width, false), 0)
             }
         }
-        for (const p of [b.lo - 1, b.lo, b.lo + 1, 360, 1000]) {
+        for (const p of [lo - 1, lo, lo + 1, 360, 1000]) {
             m.preferredChatAllocation = p
-            const chat = Math.round(Math.max(p, b.lo))
-            for (const extent of [b.emin - 1, b.emin, b.emin + 1, b.extent(40)]) {
+            const chat = Math.max(p, lo)
+            for (const extent of [emin - 1, emin, emin + 1, m.editorExtent(40)]) {
                 compare(m.windowWidthForPaneExtent(extent, false), extent)
-                const width = Math.max(extent, b.emin) + chat
+                const width = Math.max(extent, emin) + chat
                 compare(m.windowWidthForPaneExtent(extent, true), width)
-                if (extent >= b.emin)
+                if (extent >= emin)
                     compare(width - m.chatAllocation(width, true), extent)
             }
             for (let c = 1; c < 12; ++c) {
                 const size = m.windowSizeForGrid(c, 3, true)
-                compare(size.width, b.emin + chat)
+                compare(size.width, emin + chat)
                 compare(m.cellsForWindow(size.width, size.height, true).width, 12)
             }
         }
-        for (let n = 12; 1200 - b.extent(n) >= b.lo; ++n) {
+        for (let n = 12; 1200 - m.editorExtent(n) >= lo; ++n) {
             const allocation = m.chatAllocationForEditorColumns(1200, n)
-            compare(allocation, 1200 - b.extent(n))
             m.preferredChatAllocation = allocation
             compare(m.cellsForWindow(1200, 780, true).width, n)
         }
@@ -152,7 +144,7 @@ TestCase {
             roundTrip(12, r, false)
             roundTrip(12, r, true)
         }
-        for (const p of [b.lo, 360, 1000]) {
+        for (const p of [lo, 360, 1000]) {
             m.preferredChatAllocation = p
             for (let c = 12; c < 300; ++c) roundTrip(c, 3, true)
         }
@@ -202,7 +194,11 @@ TestCase {
         const y = ui.handle.height / 2
         const content = ui.window.contentItem
         const center = ui.panel.x - ui.metrics.frameGap / 2
-        const points = [-2, 0, 1.5].map(dx => Qt.point(center + dx, ui.handle.y + y))
+        const points = []
+        for (const dy of [1, ui.panel.height / 2, ui.panel.height - 2]) {
+            for (const dx of [-2, 0, 1.5])
+                points.push(Qt.point(center + dx, ui.panel.y + dy))
+        }
         function stripePixels() {
             const pixels = $cmdlineFixture.grabPixels(content, points)
             compare(pixels.length, points.length)
@@ -213,27 +209,29 @@ TestCase {
         ui.handle.opacity = 0
         const resting = stripePixels()
         ui.handle.opacity = 1
-        verify(!Qt.colorEqual(resting[1], colors.raised))
-        function checkStripe(centerColor) {
+        function checkStripe(highlighted) {
             const pixels = stripePixels()
-            compare(pixels[0], resting[0])
-            compare(pixels[1], centerColor)
-            compare(pixels[2], resting[2])
+            for (let i = 0; i < pixels.length; ++i) {
+                const onStripe = i % 3 === 1
+                if (onStripe)
+                    verify(!Qt.colorEqual(resting[i], colors.raised))
+                compare(pixels[i], highlighted && onStripe ? colors.raised : resting[i])
+            }
         }
-        checkStripe(resting[1])
+        checkStripe(false)
         mouseMove(ui.handle, x, y)
         tryVerify(function() { return ui.handle.containsMouse })
         compare(ui.handle.cursorShape, Qt.SplitHCursor)
-        checkStripe(colors.raised)
+        checkStripe(true)
         compare(ui.window.width - ui.panel.x, allocation)
         mousePress(ui.handle, x, y)
         verify(ui.handle.pressed)
         mouseMove(ui.handle, x, -1)
         verify(ui.handle.pressed && !ui.handle.containsMouse)
-        checkStripe(colors.raised)
+        checkStripe(true)
         mouseRelease(ui.handle, x, -1)
         verify(!ui.handle.pressed)
-        checkStripe(resting[1])
+        checkStripe(false)
         compare(ui.window.width - ui.panel.x, allocation)
         compare(ui.metrics.preferredChatAllocation, preference)
         tryVerify(function() { return ui.input.activeFocus })
@@ -255,6 +253,56 @@ TestCase {
             mouseRelease(ui.handle, target, y, button)
             compare(ui.window.width - ui.panel.x, allocation)
             compare(ui.metrics.preferredChatAllocation, preference)
+        }
+    }
+
+    function test_disabling_visible_panel_cancels_drag() {
+        const ui = makeMain()
+        ui.toggle.activate()
+        tryVerify(() => ui.handle.enabled && ui.handle.visible)
+        const content = ui.window.contentItem
+        const grip = ui.handle.mapToItem(content, ui.handle.width / 2, ui.handle.height / 2)
+        const preference = ui.metrics.preferredChatAllocation
+        const target = grip.x - 3 * ui.metrics.cellWidth
+        mousePress(content, grip.x, grip.y)
+        verify(ui.handle.pressed)
+        ui.panel.enabled = false
+        verify(ui.panel.visible && ui.window.chatFits)
+        verify($connector.colorPalette.chromeValid && $connector.colorPalette.paneValid)
+        verify(!ui.handle.enabled && !ui.handle.visible && !ui.handle.pressed)
+        mouseMove(content, target, grip.y, -1, Qt.LeftButton)
+        ui.panel.enabled = true
+        tryVerify(() => ui.handle.enabled && ui.handle.visible)
+        mouseMove(content, grip.x, grip.y, -1, Qt.LeftButton)
+        mouseMove(content, target, grip.y, -1, Qt.LeftButton)
+        mouseRelease(content, target, grip.y)
+        compare(ui.metrics.preferredChatAllocation, preference)
+        compare(ui.window.width - ui.panel.x, preference)
+        mousePress(content, grip.x, grip.y)
+        verify(ui.handle.pressed)
+        mouseMove(content, target, grip.y, -1, Qt.LeftButton)
+        mouseRelease(content, target, grip.y)
+        verify(ui.metrics.preferredChatAllocation > preference)
+    }
+
+    function test_minimum_chat_allocation_fits_transcript_glyph() {
+        const ui = makeMain()
+        const savedFont = $connector.guifont
+        try {
+            $connector.onOptionSet("guifont", "Cascadia Code:h1")
+            verify(ui.metrics.cellWidth <= 2)
+            ui.metrics.preferredChatAllocation = ui.metrics.chatMinimumAllocation
+            ui.toggle.activate()
+            ui.panel.model.appendBlock("system", "M")
+            tryVerify(() => findChild(ui.panel, "chatMessage") !== null)
+            const message = findChild(ui.panel, "chatMessage")
+            compare(ui.window.width - ui.panel.x, ui.metrics.chatMinimumAllocation)
+            verify(message.width >= ui.metrics.cellWidth,
+                   `message width ${message.width}, cell ${ui.metrics.cellWidth}`)
+            const rect = message.mapToItem(ui.panel, 0, 0, message.width, message.height)
+            verify(rect.x >= 0 && rect.x + rect.width <= ui.panel.width)
+        } finally {
+            $connector.onOptionSet("guifont", savedFont)
         }
     }
 

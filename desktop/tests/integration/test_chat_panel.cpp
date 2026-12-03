@@ -96,7 +96,6 @@ struct Scene {
     QQuickItem *input = nullptr;
     QObject *metrics = nullptr;
     QQuickItem *panel = nullptr;
-    QQuickItem *row = nullptr;
     QQuickItem *shell = nullptr;
     QQuickItem *toggle = nullptr;
     QQuickWindow *window = nullptr;
@@ -112,42 +111,12 @@ void startScene(NvimConnector &conn, QQmlApplicationEngine &engine, Scene &scene
     QVERIFY(waitForAttach(&conn));
     QVERIFY(initialFlush.wait());
     scene.grid = scene.window->findChild<GridItem *>();
-    scene.handle = scene.window->findChild<QQuickItem *>(QStringLiteral("chatResizeHandle"));
     scene.input = scene.window->findChild<QQuickItem *>(QStringLiteral("chatInput"));
     scene.panel = scene.window->findChild<QQuickItem *>(QStringLiteral("chatPanel"));
-    scene.row = scene.window->findChild<QQuickItem *>(QStringLiteral("chatInputRow"));
-    scene.shell = scene.window->findChild<QQuickItem *>(QStringLiteral("shell"));
     scene.toggle = scene.window->findChild<QQuickItem *>(QStringLiteral("chatToggle"));
-    QVERIFY2(scene.handle, "chatResizeHandle not found in scene");
-    QVERIFY(scene.grid && scene.input && scene.panel && scene.row && scene.shell && scene.toggle);
-    scene.metrics = scene.shell->property("metrics").value<QObject *>();
-    QVERIFY(scene.metrics);
+    QVERIFY(scene.grid && scene.input && scene.panel && scene.toggle);
     QVERIFY(waitUntil([&] { return scene.window->activeFocusItem() == scene.grid; }, 3000));
     QVERIFY(!scene.panel->isVisible());
-}
-
-// Native pointer events allow the fractional positions the grip boundary checks need.
-ulong mouseTimestamp = 1UL << 30;
-
-void sendMouse(QQuickWindow *window, QEvent::Type type, QPointF local, Qt::MouseButtons buttons,
-               Qt::MouseButton button) {
-    mouseTimestamp += 10000;
-    QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
-        window, mouseTimestamp, QHighDpi::toNativeLocalPosition(local, window),
-        QHighDpi::toNativeGlobalPosition(window->mapToGlobal(local), window), buttons, button,
-        type);
-}
-
-void pressAt(QQuickWindow *window, QPointF local) {
-    sendMouse(window, QEvent::MouseButtonPress, local, Qt::LeftButton, Qt::LeftButton);
-}
-
-void moveTo(QQuickWindow *window, QPointF local, Qt::MouseButtons held = Qt::LeftButton) {
-    sendMouse(window, QEvent::MouseMove, local, held, Qt::NoButton);
-}
-
-void releaseAt(QQuickWindow *window, QPointF local) {
-    sendMouse(window, QEvent::MouseButtonRelease, local, Qt::NoButton, Qt::LeftButton);
 }
 
 CellMetrics sceneMetrics(const Scene &s, const NvimConnector &conn) {
@@ -201,7 +170,12 @@ bool openChat(const Scene &s) {
 
 bool startResizeScene(NvimConnector &conn, QQmlApplicationEngine &engine, Scene &scene) {
     startScene(conn, engine, scene);
-    return !QTest::currentTestFailed() && setFont(conn, *scene.grid, 12) && openChat(scene);
+    if(QTest::currentTestFailed()) return false;
+    scene.handle = scene.window->findChild<QQuickItem *>(QStringLiteral("chatResizeHandle"));
+    scene.shell = scene.window->findChild<QQuickItem *>(QStringLiteral("shell"));
+    if(!scene.handle || !scene.shell) return false;
+    scene.metrics = scene.shell->property("metrics").value<QObject *>();
+    return scene.metrics && setFont(conn, *scene.grid, 12) && openChat(scene);
 }
 
 void resizeWindow(const Scene &s, int width) {
@@ -209,9 +183,14 @@ void resizeWindow(const Scene &s, int width) {
         s.window, QRect(s.window->geometry().topLeft(), QSize(width, s.window->height())));
 }
 
-QString firstBufferLine(NvimConnector &conn) {
-    const auto line = evalSync(conn, QStringLiteral("getline(1)"));
-    return line ? line->toString() : QStringLiteral("<eval failed>");
+void compareFirstBufferLine(NvimConnector &conn, const QString &expected) {
+    std::optional<QVariant> line;
+    waitUntil([&] {
+        line = evalSync(conn, QStringLiteral("getline(1)"));
+        return !line || line->toString() == expected;
+    }, 5000);
+    QVERIFY2(line, "Neovim timed out or failed to return the first buffer line");
+    QCOMPARE(line->toString(), expected);
 }
 
 void typeInEditor(QQuickWindow *window, const QString &text) {
@@ -376,6 +355,10 @@ private slots:
             QVERIFY(preferred != 360);
             QTRY_COMPARE(window->width() - sceneRect(panel).x(), qreal(qRound(preferred)));
             QCOMPARE(window->activeFocusItem(), input);
+            const QSize beforeRestart = window->size();
+            const qreal beforeDpr = window->devicePixelRatio();
+            const auto beforeMetrics = fontMetricsOracle(*grid, conn.linespace(), beforeDpr);
+            QTRY_COMPARE(liveCells(conn), paneOracle(beforeRestart, true, beforeMetrics, beforeDpr, preferred).cells);
             QSignalSpy disconnectedSpy(&conn, &NvimConnector::disconnected);
             conn.command(QStringLiteral("restart!"));
             QVERIFY2(waitUntil(
@@ -402,10 +385,10 @@ private slots:
             QVERIFY(panel->findChildren<QAbstractSocket *>().isEmpty());
             QCOMPARE(metrics->property("preferredChatAllocation").toReal(), preferred);
             const qreal dpr = window->devicePixelRatio();
-            const auto expected =
-                paneOracle(window->size(), true, fontMetricsOracle(*grid, conn.linespace(), dpr),
-                           dpr, preferred);
+            const auto expected = paneOracle(beforeRestart, true, fontMetricsOracle(*grid, conn.linespace(), dpr),
+                                             dpr, preferred);
             QTRY_COMPARE(liveCells(conn), expected.cells);
+            QCOMPARE(window->size(), beforeRestart);
             QCOMPARE(window->width() - sceneRect(panel).x(), qreal(qRound(preferred)));
             comparePaneScene(window, expected);
             checkNoResizeEcho(conn);
@@ -630,7 +613,7 @@ private slots:
         QTest::keyClick(s.window, Qt::Key_F);
         QCOMPARE(draft(s), QStringLiteral("def"));
         QCOMPARE(s.window->activeFocusItem(), s.input);
-        QCOMPARE(firstBufferLine(conn), QString());
+        compareFirstBufferLine(conn, QString());
 
         const qreal p = preferredChat(s);
         const int narrow = editorMinimumExtentOracle(cm, dpr) + qRound(p) + 1;
@@ -683,7 +666,9 @@ private slots:
 
         clickItem(s.window, s.grid);
         QTRY_COMPARE(s.window->activeFocusItem(), s.grid);
-        const qreal y = sceneRect(s.row).center().y();
+        auto *row = s.panel->findChild<QQuickItem *>(QStringLiteral("chatInputRow"));
+        QVERIFY(row);
+        const qreal y = sceneRect(row).center().y();
         const QPointF gridEdge(sceneRect(s.shell).right() - 0.5, y);
         pressAt(s.window, gridEdge);
         QVERIFY(!handlePressed(s));
@@ -715,7 +700,7 @@ private slots:
         releaseAt(s.window, editorTarget);
         QCOMPARE(s.window->activeFocusItem(), s.grid);
         typeInEditor(s.window, QStringLiteral("ab"));
-        QTRY_COMPARE(firstBufferLine(conn), QStringLiteral("ab"));
+        compareFirstBufferLine(conn, QStringLiteral("ab"));
         QCOMPARE(draft(s), QStringLiteral("d"));
         checkNoResizeEcho(conn);
 
@@ -725,9 +710,9 @@ private slots:
         QVERIFY(settleFit(conn, s));
         QCOMPARE(liveCells(conn), paneOracle(s.window->size(), false, cm, dpr).cells);
         conn.command(QStringLiteral("enew!"));
-        QTRY_COMPARE(firstBufferLine(conn), QString());
+        compareFirstBufferLine(conn, QString());
         typeInEditor(s.window, QStringLiteral("x"));
-        QTRY_COMPARE(firstBufferLine(conn), QStringLiteral("x"));
+        compareFirstBufferLine(conn, QStringLiteral("x"));
     }
 
     void resizeHandleLostGrab() {
@@ -804,7 +789,7 @@ private slots:
         QCOMPARE(draft(s), QStringLiteral("d"));
     }
 
-    void disablingOpenPanelCancelsDrag() {
+    void escapeClosesChatWhileDragging() {
         NvimConnector conn;
         QQmlApplicationEngine engine;
         Scene s;
@@ -812,40 +797,32 @@ private slots:
         QVERIFY(settleFit(conn, s));
         const auto cm = sceneMetrics(s, conn);
         const qreal dpr = s.window->devicePixelRatio();
+        const QRect geometry = s.window->geometry();
         const QPointF grip = gripPoint(s);
-        const qreal preference = preferredChat(s);
         const int cols = liveCells(conn).width() - 1;
-        const int width = s.window->width();
-        const QPointF target = dragPointer(grip, width - chatAllocation(s), columnMiddle(cm, dpr, cols));
-        QSignalSpy resizeSpy(conn.resizeCoalescer(), &ResizeCoalescer::resizeRequested);
-
+        const qreal boundary = geometry.width() - chatAllocation(s);
+        const QPointF target = dragPointer(grip, boundary, columnMiddle(cm, dpr, cols));
+        const int chosen = geometry.width() - extentOracle(cols, cm, dpr);
         pressAt(s.window, grip);
+        moveTo(s.window, target);
+        QVERIFY(settleFit(conn, s));
+        QCOMPARE(preferredChat(s), chosen);
         QVERIFY(handlePressed(s));
-        s.panel->setEnabled(false);
-        QVERIFY(s.panel->isVisible());
-        QVERIFY(conn.colorPalette()->chromeValid() && conn.colorPalette()->paneValid());
-        QVERIFY(width >= pairMinimumWidthOracle(cm, dpr));
-        QVERIFY(!s.handle->property("enabled").toBool());
-        QVERIFY(!s.handle->isVisible());
+        QCOMPARE(s.window->activeFocusItem(), s.input);
+        QTest::keyClick(s.window, Qt::Key_Escape);
+        QTRY_VERIFY(!s.panel->isVisible());
         QVERIFY(!handlePressed(s));
         QCOMPARE(s.window->mouseGrabberItem(), nullptr);
-        moveTo(s.window, target);
-        s.panel->setEnabled(true);
-        QTRY_VERIFY(s.handle->property("enabled").toBool() && s.handle->isVisible());
-        moveTo(s.window, grip);
-        moveTo(s.window, target);
-        releaseAt(s.window, target);
+        QCOMPARE(s.window->activeFocusItem(), s.grid);
+        QCOMPARE(s.window->geometry(), geometry);
+        const auto stale = dragPointer(grip, boundary, columnMiddle(cm, dpr, cols - 2));
+        moveTo(s.window, stale);
+        releaseAt(s.window, stale);
         QVERIFY(settleFit(conn, s));
-        QCOMPARE(chatAllocation(s), preference);
-        QCOMPARE(preferredChat(s), preference);
-        QCOMPARE(resizeSpy.count(), 0);
-
-        pressAt(s.window, grip);
-        QVERIFY(handlePressed(s));
-        moveTo(s.window, target);
-        releaseAt(s.window, target);
+        QCOMPARE(preferredChat(s), chosen);
+        QVERIFY(openChat(s));
         QVERIFY(settleFit(conn, s));
-        QCOMPARE(chatAllocation(s), width - extentOracle(cols, cm, dpr));
+        QCOMPARE(chatAllocation(s), chosen);
         QCOMPARE(liveCells(conn).width(), cols);
     }
 
@@ -1065,7 +1042,7 @@ private slots:
         comparePaneScene(s.window, expected);
         QCOMPARE(liveCells(conn), expected.cells);
         typeInEditor(s.window, QStringLiteral("x"));
-        QTRY_COMPARE(firstBufferLine(conn), QStringLiteral("x"));
+        compareFirstBufferLine(conn, QStringLiteral("x"));
 
         QVERIFY(!s.toggle->isEnabled());
         QAccessibleInterface *iface = QAccessible::queryAccessibleInterface(s.toggle);
