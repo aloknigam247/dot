@@ -268,7 +268,7 @@ Window {
     MouseArea {
         id: chatResizeHandle
         objectName: "chatResizeHandle"
-        readonly property bool available: chatPanel.visible && chatPanel.enabled && shell.visible && window.chatFits
+        readonly property bool available: chatPanel.visible && chatPanel.enabled && window.chatFits
                                           && $connector.colorPalette.paneValid && $connector.colorPalette.chromeValid
         property bool canceling: false
         readonly property int displayedWidth: window.width - chatPanel.x
@@ -286,7 +286,10 @@ Window {
         preventStealing: true
         visible: available && !canceling
 
-        Accessible.description: qsTr("Chat width %1 pixels, minimum %2, maximum %3").arg(displayedWidth).arg(lo).arg(hi)
+        Accessible.description: qsTr("Chat width %1 pixels, minimum %2, maximum %3")
+                                    .arg(chatPanel.width)
+                                    .arg(lo - shell.metrics.frameGap)
+                                    .arg(hi - shell.metrics.frameGap)
         Accessible.name: qsTr("Resize chat")
         Accessible.role: Accessible.Grip
 

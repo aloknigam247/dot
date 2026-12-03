@@ -652,9 +652,35 @@ private slots:
         QCOMPARE(chatWidth(s), qreal(narrowHi));
         QCOMPARE(liveCells(conn).width(), 12);
         QCOMPARE(resizeSpy.count(), emitted);
-        releaseAt(s.window, beyond);
+        const auto lowerEdge = dragPointer(narrowGrip, narrow - p, narrow - lo);
+        moveTo(s.window, lowerEdge);
+        QVERIFY(settleFit(conn, s));
+        QCOMPARE(chatWidth(s), qreal(lo));
+        QCOMPARE(preferredChat(s), qreal(lo));
+        QCOMPARE(liveCells(conn).width(), 12);
+        QCOMPARE(resizeSpy.count(), emitted);
+        releaseAt(s.window, lowerEdge);
         resizeWindow(s, width);
         QVERIFY(settleFit(conn, s));
+        QTRY_VERIFY(newestVisible());
+    }
+
+    void resizeHandleHitTestingAndEditorFocus() {
+        NvimConnector conn;
+        QQmlApplicationEngine engine;
+        Scene s;
+        startScene(conn, engine, s);
+        if(QTest::currentTestFailed()) return;
+        QVERIFY(setFont(conn, *s.grid, 12));
+        QVERIFY(openChat(s));
+        QVERIFY(s.metrics->setProperty("preferredChatWidth", 420));
+        QTest::keyClick(s.window, Qt::Key_D);
+        QVERIFY(settleFit(conn, s));
+        QCOMPARE(chatWidth(s), 420.0);
+        QCOMPARE(draft(s), QStringLiteral("d"));
+        const auto cm = sceneMetrics(s, conn);
+        const qreal dpr = s.window->devicePixelRatio();
+        const int width = s.window->width();
 
         clickItem(s.window, s.grid);
         QTRY_COMPARE(s.window->activeFocusItem(), s.grid);
@@ -691,8 +717,7 @@ private slots:
         QCOMPARE(s.window->activeFocusItem(), s.grid);
         typeInEditor(s.window, QStringLiteral("ab"));
         QTRY_COMPARE(firstBufferLine(conn), QStringLiteral("ab"));
-        QCOMPARE(draft(s), QStringLiteral("def"));
-        QTRY_VERIFY(newestVisible());
+        QCOMPARE(draft(s), QStringLiteral("d"));
         checkNoResizeEcho(conn);
 
         clickItem(s.window, s.toggle);
@@ -724,9 +749,9 @@ private slots:
         const int n0 = liveCells(conn).width();
         const auto description = [&] {
             return QStringLiteral("Chat width %1 pixels, minimum %2, maximum %3")
-                .arg(qRound(chatWidth(s)))
-                .arg(lo)
-                .arg(hi);
+                .arg(qRound(s.panel->width()))
+                .arg(qRound(paneOracle(s.window->size(), true, cm, dpr, lo).chatPane.width()))
+                .arg(qRound(paneOracle(s.window->size(), true, cm, dpr, hi).chatPane.width()));
         };
 
         QAccessibleInterface *iface = QAccessible::queryAccessibleInterface(s.handle);
@@ -864,11 +889,15 @@ private slots:
 
     void clampedDragKeepsPreference_data() {
         QTest::addColumn<bool>("upper");
-        QTest::newRow("upper") << true;
-        QTest::newRow("lower") << false;
+        QTest::addColumn<bool>("inward");
+        QTest::newRow("lower-inward") << false << true;
+        QTest::newRow("lower-outward") << false << false;
+        QTest::newRow("upper-inward") << true << true;
+        QTest::newRow("upper-outward") << true << false;
     }
 
     void clampedDragKeepsPreference() {
+        QFETCH(bool, inward);
         QFETCH(bool, upper);
         NvimConnector conn;
         QQmlApplicationEngine engine;
@@ -907,24 +936,30 @@ private slots:
 
         QSignalSpy resizeSpy(conn.resizeCoalescer(), &ResizeCoalescer::resizeRequested);
         const QPointF grip = gripPoint(s);
-        const qreal outward = upper ? -clamped.cellWidth : clamped.cellWidth;
-        const QPointF target = grip + QPointF(8 * outward, 0);
+        const int cols = liveCells(conn).width() + (inward ? (upper ? 1 : -1) : 0);
+        const qreal expected = inward ? s.window->width() - extentOracle(cols, clamped, dpr) : limit;
+        if(inward) QVERIFY(expected > lo && expected < hi);
+        const qreal edge = inward ? columnMiddle(clamped, dpr, cols)
+                                  : s.window->width() - limit + (upper ? -8 : 8) * clamped.cellWidth;
+        const QPointF target = dragPointer(grip, s.window->width() - limit, edge);
         pressAt(s.window, grip);
         QVERIFY(handlePressed(s));
-        moveTo(s.window, grip + QPointF(4 * outward, 0));
         moveTo(s.window, target);
         QVERIFY(settleFit(conn, s));
-        QCOMPARE(chatWidth(s), limit);
-        QCOMPARE(preferredChat(s), p);
+        QCOMPARE(chatWidth(s), expected);
+        QCOMPARE(liveCells(conn).width(), cols);
+        const qreal expectedPreference = inward ? expected : p;
+        QCOMPARE(preferredChat(s), expectedPreference);
         releaseAt(s.window, target);
-        QCOMPARE(preferredChat(s), p);
+        QCOMPARE(preferredChat(s), expectedPreference);
         conn.resizeCoalescer()->flushNow();
-        QCOMPARE(resizeSpy.count(), 0);
+        QCOMPARE(resizeSpy.count(), inward ? 1 : 0);
 
         if(upper) resizeWindow(s, width);
         else QVERIFY(setFont(conn, *s.grid, 12));
         QVERIFY(settleFit(conn, s));
-        QCOMPARE(chatWidth(s), qreal(qRound(p)));
+        QCOMPARE(chatWidth(s), expectedPreference);
+        QCOMPARE(preferredChat(s), expectedPreference);
     }
 
     void narrowWindowClampsChatHandle_data() {
