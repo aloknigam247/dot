@@ -146,12 +146,15 @@ TestCase {
             const size = m.windowSizeForGrid(cols, rows, visible)
             compare(m.cellsForWindow(size.width, size.height, visible), Qt.size(cols, rows))
         }
+        m.preferredChatWidth = 360
+        for (let c = 12; c < 300; ++c) roundTrip(c, 3, false)
+        for (let r = 3; r < 100; ++r) {
+            roundTrip(12, r, false)
+            roundTrip(12, r, true)
+        }
         for (const p of [b.lo, 360, 1000]) {
             m.preferredChatWidth = p
-            for (const visible of [false, true]) {
-                for (let c = 12; c < 300; ++c) roundTrip(c, 3, visible)
-                for (let r = 3; r < 100; ++r) roundTrip(12, r, visible)
-            }
+            for (let c = 12; c < 300; ++c) roundTrip(c, 3, true)
         }
     }
 
@@ -192,40 +195,42 @@ TestCase {
         ui.toggle.activate()
         tryVerify(function() { return ui.input.activeFocus })
         tryVerify(function() { return ui.handle.visible })
-        const bar = findChild(ui.handle, "chatResizeBar")
-        verify(bar !== null)
         const colors = $connector.colorPalette
         const allocation = ui.window.width - ui.panel.x
         const preference = ui.metrics.preferredChatWidth
-        verify(Qt.colorEqual(bar.color, "transparent"))
         const x = ui.handle.width / 2
         const y = ui.handle.height / 2
         const content = ui.window.contentItem
-        const stripe = Qt.point(ui.panel.x - ui.metrics.frameGap / 2, ui.handle.y + y)
-        function stripeColor() {
-            const pixels = $cmdlineFixture.grabPixels(content, [stripe])
-            compare(pixels.length, 1)
-            return pixels[0]
+        const center = ui.panel.x - ui.metrics.frameGap / 2
+        const points = [-2, 0, 1.5].map(dx => Qt.point(center + dx, ui.handle.y + y))
+        function stripePixels() {
+            const pixels = $cmdlineFixture.grabPixels(content, points)
+            compare(pixels.length, points.length)
+            return pixels
         }
-        const resting = stripeColor()
-        verify(!Qt.colorEqual(resting, colors.raised))
+        const resting = stripePixels()
+        verify(!Qt.colorEqual(resting[1], colors.raised))
+        function checkStripe(centerColor) {
+            const pixels = stripePixels()
+            compare(pixels[0], resting[0])
+            compare(pixels[1], centerColor)
+            compare(pixels[2], resting[2])
+        }
         mouseMove(ui.handle, x, y)
-        tryVerify(function() { return Qt.colorEqual(bar.color, colors.raised) })
+        tryVerify(function() { return ui.handle.containsMouse })
         compare(ui.handle.cursorShape, Qt.SplitHCursor)
-        compare(stripeColor(), colors.raised)
+        checkStripe(colors.raised)
         compare(ui.window.width - ui.panel.x, allocation)
         mousePress(ui.handle, x, y)
         verify(ui.handle.pressed)
         mouseMove(ui.handle, x, -1)
         verify(ui.handle.pressed && !ui.handle.containsMouse)
-        compare(stripeColor(), colors.raised)
+        checkStripe(colors.raised)
         mouseRelease(ui.handle, x, -1)
         verify(!ui.handle.pressed)
-        compare(stripeColor(), resting)
+        checkStripe(resting[1])
         compare(ui.window.width - ui.panel.x, allocation)
         compare(ui.metrics.preferredChatWidth, preference)
-        mouseMove(ui.panel, ui.panel.width / 2, ui.panel.height / 2)
-        tryVerify(function() { return Qt.colorEqual(bar.color, "transparent") })
         tryVerify(function() { return ui.input.activeFocus })
     }
 

@@ -118,6 +118,7 @@ void startScene(NvimConnector &conn, QQmlApplicationEngine &engine, Scene &scene
     scene.row = scene.window->findChild<QQuickItem *>(QStringLiteral("chatInputRow"));
     scene.shell = scene.window->findChild<QQuickItem *>(QStringLiteral("shell"));
     scene.toggle = scene.window->findChild<QQuickItem *>(QStringLiteral("chatToggle"));
+    QVERIFY2(scene.handle, "chatResizeHandle not found in scene");
     QVERIFY(scene.grid && scene.input && scene.panel && scene.row && scene.shell && scene.toggle);
     scene.metrics = scene.shell->property("metrics").value<QObject *>();
     QVERIFY(scene.metrics);
@@ -183,10 +184,14 @@ qreal columnMiddle(const CellMetrics &cm, qreal dpr, qreal cols) {
 bool settleFit(NvimConnector &conn, const Scene &s) {
     QTest::qWait(1);
     QTest::qWait(1);
-    conn.resizeCoalescer()->flushNow();
     return waitUntil([&] {
         return liveCells(conn) == cellsOracle(s.shell->size(), sceneMetrics(s, conn));
     }, 5000);
+}
+
+qsizetype drainedResizeCount(NvimConnector &conn, const QSignalSpy &spy) {
+    conn.resizeCoalescer()->flushNow();
+    return spy.count();
 }
 
 bool setFont(NvimConnector &conn, const GridItem &grid, int points) {
@@ -509,7 +514,6 @@ private slots:
         Scene s;
         startScene(conn, engine, s);
         if(QTest::currentTestFailed()) return;
-        QVERIFY2(s.handle, "chatResizeHandle not found in scene");
         auto *model = s.window->findChild<ChatModel *>();
         QVERIFY(model);
         QVERIFY(setFont(conn, *s.grid, 12));
@@ -547,7 +551,7 @@ private slots:
         QVERIFY(settleFit(conn, s));
         QVERIFY(!handlePressed(s));
         QCOMPARE(chatWidth(s), 360.0);
-        QCOMPARE(resizeSpy.count(), 0);
+        QCOMPARE(drainedResizeCount(conn, resizeSpy), 0);
 
         pressAt(s.window, grip);
         QVERIFY(handlePressed(s));
@@ -560,6 +564,7 @@ private slots:
         int crossed = 0;
         for(qreal x = grip.x() - 1; x >= stop; x -= 1) {
             const int before = resizeSpy.count();
+            const auto widthsBefore = shellWidthSpy.count();
             moveTo(s.window, QPointF(x, grip.y()));
             QVERIFY(settleFit(conn, s));
             const qreal b = x - grip.x() + boundary;
@@ -571,7 +576,8 @@ private slots:
                 QCOMPARE(resizeSpy.count(), before + 1);
                 QCOMPARE(resizeSpy.last(), QVariantList({ cols, rows }));
             } else {
-                QCOMPARE(resizeSpy.count(), before);
+                QCOMPARE(shellWidthSpy.count(), widthsBefore);
+                QCOMPARE(drainedResizeCount(conn, resizeSpy), before);
             }
             const qreal expected = cols == n0 ? 360.0 : width - extentOracle(cols, cm, dpr);
             QCOMPARE(chatWidth(s), expected);
@@ -589,6 +595,19 @@ private slots:
         QCOMPARE(liveCells(conn), QSize(reverseCols, rows));
         QCOMPARE(resizeSpy.count(), beforeReverse + 1);
         QCOMPARE(resizeSpy.last(), QVariantList({ reverseCols, rows }));
+
+        // Reverse within one event turn: Neovim still reports the fit from before the first move.
+        const auto acked = liveCells(conn);
+        const int transientCols = reverseCols - 1;
+        moveTo(s.window, dragPointer(grip, boundary, columnMiddle(cm, dpr, transientCols)));
+        QCOMPARE(fittedColumnsFromActualShell(s, conn), transientCols);
+        QCOMPARE(liveCells(conn), acked);
+        moveTo(s.window, dragPointer(grip, boundary, reverseEdge));
+        QCOMPARE(fittedColumnsFromActualShell(s, conn), reverseCols);
+        QCOMPARE(chatWidth(s), qreal(width - extentOracle(reverseCols, cm, dpr)));
+        QVERIFY(settleFit(conn, s));
+        QCOMPARE(liveCells(conn), acked);
+        QCOMPARE(drainedResizeCount(conn, resizeSpy), beforeReverse + 1);
         QTest::keyClick(s.window, Qt::Key_E);
         QCOMPARE(draft(s), QStringLiteral("de"));
 
@@ -632,12 +651,12 @@ private slots:
         QVERIFY(settleFit(conn, s));
         QCOMPARE(chatWidth(s), qreal(narrowHi));
         QCOMPARE(liveCells(conn).width(), 12);
-        QCOMPARE(resizeSpy.count(), emitted);
+        QCOMPARE(drainedResizeCount(conn, resizeSpy), emitted);
         moveTo(s.window, beyond);
         QVERIFY(settleFit(conn, s));
         QCOMPARE(chatWidth(s), qreal(narrowHi));
         QCOMPARE(liveCells(conn).width(), 12);
-        QCOMPARE(resizeSpy.count(), emitted);
+        QCOMPARE(drainedResizeCount(conn, resizeSpy), emitted);
         releaseAt(s.window, beyond);
         resizeWindow(s, width);
         QVERIFY(settleFit(conn, s));
@@ -698,7 +717,6 @@ private slots:
         Scene s;
         startScene(conn, engine, s);
         if(QTest::currentTestFailed()) return;
-        QVERIFY2(s.handle, "chatResizeHandle not found in scene");
         QVERIFY(setFont(conn, *s.grid, 12));
         QVERIFY(openChat(s));
         QTest::keyClick(s.window, Qt::Key_D);
@@ -753,7 +771,7 @@ private slots:
         QCOMPARE(preferredChat(s), preference);
         QCOMPARE(chatWidth(s), oneColumn);
         QCOMPARE(liveCells(conn), cells);
-        QCOMPARE(resizeSpy.count(), emitted);
+        QCOMPARE(drainedResizeCount(conn, resizeSpy), emitted);
         QVERIFY(!handlePressed(s));
         releaseAt(s.window, stale);
 
@@ -784,7 +802,6 @@ private slots:
         Scene s;
         startScene(conn, engine, s);
         if(QTest::currentTestFailed()) return;
-        QVERIFY2(s.handle, "chatResizeHandle not found in scene");
         QVERIFY(setFont(conn, *s.grid, 12));
         QVERIFY(openChat(s));
         QTest::keyClick(s.window, Qt::Key_D);
@@ -825,7 +842,7 @@ private slots:
         QVERIFY(!handlePressed(s));
         QCOMPARE(preferredChat(s), p0);
         QCOMPARE(chatWidth(s), expected);
-        QCOMPARE(resizeSpy.count(), emitted);
+        QCOMPARE(drainedResizeCount(conn, resizeSpy), emitted);
         releaseAt(s.window, stale);
         QCOMPARE(preferredChat(s), p0);
         if(change == QStringLiteral("shrink")) {
@@ -862,7 +879,6 @@ private slots:
         Scene s;
         startScene(conn, engine, s);
         if(QTest::currentTestFailed()) return;
-        QVERIFY2(s.handle, "chatResizeHandle not found in scene");
         QVERIFY(setFont(conn, *s.grid, 12));
         QVERIFY(openChat(s));
         QVERIFY(settleFit(conn, s));
@@ -906,8 +922,7 @@ private slots:
         QCOMPARE(preferredChat(s), p);
         releaseAt(s.window, target);
         QCOMPARE(preferredChat(s), p);
-        conn.resizeCoalescer()->flushNow();
-        QCOMPARE(resizeSpy.count(), 0);
+        QCOMPARE(drainedResizeCount(conn, resizeSpy), 0);
 
         if(upper) resizeWindow(s, width);
         else QVERIFY(setFont(conn, *s.grid, 12));
@@ -928,7 +943,6 @@ private slots:
         Scene s;
         startScene(conn, engine, s);
         if(QTest::currentTestFailed()) return;
-        QVERIFY2(s.handle, "chatResizeHandle not found in scene");
         QVERIFY(setFont(conn, *s.grid, 12));
         QVERIFY(openChat(s));
         QTest::keyClick(s.window, Qt::Key_D);

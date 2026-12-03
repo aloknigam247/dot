@@ -334,7 +334,6 @@ Window {
         }
 
         Rectangle {
-            objectName: "chatResizeBar"
             x: shell.metrics.textInset + (shell.metrics.frameGap - shell.metrics.nestedGap) / 2
             width: shell.metrics.nestedGap
             height: parent.height

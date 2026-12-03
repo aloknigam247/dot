@@ -16,7 +16,7 @@ QtObject {
     readonly property real padding: 4
     readonly property int pairMinimumWidth: editorMinimumExtent + chatMinimumAllocation
     readonly property real paneCornerRadius: 6
-    property real preferredChatWidth: 360
+    property int preferredChatWidth: 360
     readonly property real rowHeight: grid.cellHeight
     readonly property font textFont: grid.textFont
     readonly property real textInset: nestedGap + padding
@@ -50,7 +50,7 @@ QtObject {
     function windowWidthForPaneExtent(extent: int, chatVisible: bool): int {
         if (!chatVisible)
             return extent
-        return Math.max(extent, editorMinimumExtent) + Math.round(Math.max(preferredChatWidth, chatMinimumAllocation))
+        return Math.max(extent, editorMinimumExtent) + Math.max(preferredChatWidth, chatMinimumAllocation)
     }
 
     function editorPaneRect(windowWidth: real, windowHeight: real, chatVisible: bool): rect {
