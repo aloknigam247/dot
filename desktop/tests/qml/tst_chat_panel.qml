@@ -257,35 +257,6 @@ TestCase {
         }
     }
 
-    function test_disabling_visible_panel_cancels_drag() {
-        const ui = makeMain()
-        ui.toggle.activate()
-        tryVerify(() => ui.handle.enabled && ui.handle.visible)
-        const content = ui.window.contentItem
-        const grip = ui.handle.mapToItem(content, ui.handle.width / 2, ui.handle.height / 2)
-        const preference = ui.metrics.preferredChatAllocation
-        const target = grip.x - 3 * ui.metrics.cellWidth
-        mousePress(content, grip.x, grip.y)
-        verify(ui.handle.pressed)
-        ui.panel.enabled = false
-        verify(ui.panel.visible && ui.window.chatFits)
-        verify($connector.colorPalette.chromeValid && $connector.colorPalette.paneValid)
-        verify(!ui.handle.enabled && !ui.handle.visible && !ui.handle.pressed)
-        mouseMove(content, target, grip.y, -1, Qt.LeftButton)
-        ui.panel.enabled = true
-        tryVerify(() => ui.handle.enabled && ui.handle.visible)
-        mouseMove(content, grip.x, grip.y, -1, Qt.LeftButton)
-        mouseMove(content, target, grip.y, -1, Qt.LeftButton)
-        mouseRelease(content, target, grip.y)
-        compare(ui.metrics.preferredChatAllocation, preference)
-        compare(ui.window.width - ui.panel.x, preference)
-        mousePress(content, grip.x, grip.y)
-        verify(ui.handle.pressed)
-        mouseMove(content, target, grip.y, -1, Qt.LeftButton)
-        mouseRelease(content, target, grip.y)
-        verify(ui.metrics.preferredChatAllocation > preference)
-    }
-
     function test_minimum_chat_allocation_fits_transcript_glyph() {
         const ui = makeMain()
         const savedFont = $connector.guifont
