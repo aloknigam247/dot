@@ -696,8 +696,10 @@ private slots:
         pressAt(s.window, editorGrip);
         moveTo(s.window, editorTarget);
         QVERIFY(settleFit(conn, s));
-        QCOMPARE(chatAllocation(s), qreal(width - extentOracle(editorCols - 1, cm, dpr)));
+        const int chosen = width - extentOracle(editorCols - 1, cm, dpr);
+        QCOMPARE(chatAllocation(s), chosen);
         releaseAt(s.window, editorTarget);
+        comparePaneScene(s.window, paneOracle(s.window->size(), true, cm, dpr, chosen));
         QCOMPARE(s.window->activeFocusItem(), s.grid);
         typeInEditor(s.window, QStringLiteral("ab"));
         compareFirstBufferLine(conn, QStringLiteral("ab"));

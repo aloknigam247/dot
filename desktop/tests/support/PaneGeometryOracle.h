@@ -88,18 +88,15 @@ inline QRectF sceneRect(const QQuickItem *item) {
 inline void comparePaneScene(QQuickWindow *window, const PaneOracle &expected) {
     auto *chat = window->findChild<QQuickItem *>(QStringLiteral("chatPanel"));
     auto *editor = window->findChild<QQuickItem *>(QStringLiteral("editorPane"));
-    auto *grid = window->findChild<GridItem *>();
-    auto *input = window->findChild<QQuickItem *>(QStringLiteral("chatInput"));
     auto *row = window->findChild<QQuickItem *>(QStringLiteral("chatInputRow"));
     auto *shell = window->findChild<QQuickItem *>(QStringLiteral("shell"));
     auto *toggle = window->findChild<QQuickItem *>(QStringLiteral("chatToggle"));
-    QVERIFY(chat && editor && grid && input && row && shell && toggle);
+    QVERIFY(chat && editor && row && shell && toggle);
     QCOMPARE(chat->isVisible(), expected.chatVisible);
     QCOMPARE(sceneRect(chat), expected.chatPane);
     QCOMPARE(sceneRect(editor), expected.editorPane);
     QCOMPARE(sceneRect(shell), expected.grid);
     QCOMPARE(sceneRect(toggle), expected.chatToggle);
-    QCOMPARE(window->activeFocusItem(), expected.chatVisible ? input : grid);
     if(expected.chatVisible) {
         const QRectF pane = expected.chatPane;
         const qreal h = std::max(0.0, std::min(expected.bandHeight, pane.height() - 4));

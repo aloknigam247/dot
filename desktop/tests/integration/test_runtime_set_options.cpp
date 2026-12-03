@@ -118,10 +118,12 @@ private slots:
         QTest::mouseClick(window, Qt::LeftButton, {}, sceneRect(toggle).center().toPoint());
         QTRY_COMPARE(liveCells(conn), initial.cells);
         auto *handle = window->findChild<QQuickItem *>(QStringLiteral("chatResizeHandle"));
+        auto *input = window->findChild<QQuickItem *>(QStringLiteral("chatInput"));
         auto *panel = window->findChild<QQuickItem *>(QStringLiteral("chatPanel"));
         auto *shell = window->findChild<QQuickItem *>(QStringLiteral("shell"));
         QVERIFY2(handle, "chatResizeHandle not found in scene");
-        QVERIFY(panel && shell);
+        QVERIFY(input && panel && shell);
+        QCOMPARE(window->activeFocusItem(), input);
         auto *metrics = shell->property("metrics").value<QObject *>();
         QVERIFY(metrics);
         const qreal preference = metrics->property("preferredChatAllocation").toReal();
@@ -156,6 +158,7 @@ private slots:
         QVERIFY(initial.cells != expected.cells);
         QTRY_COMPARE(liveCells(conn), expected.cells);
         comparePaneScene(window, expected);
+        QCOMPARE(window->activeFocusItem(), input);
         for(const auto edge: { expected.grid.x(), expected.grid.y() })
             QVERIFY(qAbs(edge * dpr - qRound(edge * dpr)) < 1e-6);
         QCOMPARE(resizeSpy.count(), 1);
@@ -176,6 +179,7 @@ private slots:
         QCOMPARE(window->size(), inverse);
         deliverPlatformGeometry(window, window->geometry());
         comparePaneScene(window, paneOracle(inverse, true, cm, dpr));
+        QCOMPARE(window->activeFocusItem(), input);
         checkNoResizeEcho(conn);
         QCOMPARE(resizeSpy.count(), 0);
         QCOMPARE(liveCells(conn), small);

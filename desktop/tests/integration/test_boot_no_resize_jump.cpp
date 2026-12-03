@@ -214,6 +214,7 @@ private:
                  windowSizeOracle(firstCells.width(), firstCells.height(), false, cm, dpr));
         QTRY_COMPARE(liveCells(conn), firstCells);
         comparePaneScene(window, paneOracle(firstSize, false, cm, dpr));
+        QCOMPARE(window->activeFocusItem(), grid);
         checkNoResizeEcho(conn);
         if(scenario == Scenario::Splits) QCOMPARE(fits.count(), 0);
     }

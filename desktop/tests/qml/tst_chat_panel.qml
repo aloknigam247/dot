@@ -194,9 +194,10 @@ TestCase {
         const y = ui.handle.height / 2
         const content = ui.window.contentItem
         const center = ui.panel.x - ui.metrics.frameGap / 2
+        const offsets = [-1.5, -0.5, 0.5, 1.5]
         const points = []
         for (const dy of [1, ui.panel.height / 2, ui.panel.height - 2]) {
-            for (const dx of [-2, 0, 1.5])
+            for (const dx of offsets)
                 points.push(Qt.point(center + dx, ui.panel.y + dy))
         }
         function stripePixels() {
@@ -212,7 +213,7 @@ TestCase {
         function checkStripe(highlighted) {
             const pixels = stripePixels()
             for (let i = 0; i < pixels.length; ++i) {
-                const onStripe = i % 3 === 1
+                const onStripe = Math.abs(offsets[i % offsets.length]) < 1
                 if (onStripe)
                     verify(!Qt.colorEqual(resting[i], colors.raised))
                 compare(pixels[i], highlighted && onStripe ? colors.raised : resting[i])
@@ -291,16 +292,29 @@ TestCase {
         try {
             $connector.onOptionSet("guifont", "Cascadia Code:h1")
             verify(ui.metrics.cellWidth <= 2)
-            ui.metrics.preferredChatAllocation = ui.metrics.chatMinimumAllocation
             ui.toggle.activate()
             ui.panel.model.appendBlock("system", "M")
             tryVerify(() => findChild(ui.panel, "chatMessage") !== null)
             const message = findChild(ui.panel, "chatMessage")
+            const bubble = message.parent
+            function checkGaps(expected) {
+                compare(message.x, expected)
+                compare(bubble.width - message.x - message.width, expected)
+            }
+            const normal = ui.metrics.preferredChatAllocation
+            checkGaps(6)
+            ui.metrics.preferredChatAllocation = ui.metrics.chatMinimumAllocation
             compare(ui.window.width - ui.panel.x, ui.metrics.chatMinimumAllocation)
             verify(message.width >= ui.metrics.cellWidth,
                    `message width ${message.width}, cell ${ui.metrics.cellWidth}`)
-            const rect = message.mapToItem(ui.panel, 0, 0, message.width, message.height)
-            verify(rect.x >= 0 && rect.x + rect.width <= ui.panel.width)
+            if (bubble.width < 12 + ui.metrics.cellWidth) {
+                verify(message.x >= 0 && message.x < 6)
+                checkGaps((bubble.width - ui.metrics.cellWidth) / 2)
+            } else {
+                checkGaps(6)
+            }
+            ui.metrics.preferredChatAllocation = normal
+            checkGaps(6)
         } finally {
             $connector.onOptionSet("guifont", savedFont)
         }
