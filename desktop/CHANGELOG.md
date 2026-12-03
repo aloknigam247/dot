@@ -1,3 +1,9 @@
+## [1.11.0](https://github.com/aloknigam247/dot/compare/dot-v1.10.0...dot-v1.11.0) (2026-12-03)
+
+### Added
+
+* **chat:** resize the chat pane with the mouse ([#329](https://github.com/aloknigam247/dot/issues/329)) ([0cb655d](https://github.com/aloknigam247/dot/commit/0cb655de9e216a576b69b13f15dee5fce4c73b5e)), closes [#135](https://github.com/aloknigam247/dot/issues/135)
+
 ## [1.10.0](https://github.com/aloknigam247/dot/compare/dot-v1.9.1...dot-v1.10.0) (2026-12-02)
 
 ### Added
