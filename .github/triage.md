@@ -1,10 +1,5 @@
 # dot: repository triage policy
 
-## Categories
-
-Use one to three applicable categories: `bug`, `chore`, `docs`, `feature`, `performance`, `refactor`, `spike`,
-`tech-debt`, `test`. A findings-only spike uses `spike` as its sole category.
-
 ## Investigation
 
 Use root `AGENTS.md` sections Compatibility, Top priorities, Layout, and Gotchas. Identify the affected desktop or
