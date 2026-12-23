@@ -2,6 +2,18 @@
 
 See [README.md](README.md) for product usage and supported platforms, and [Layout](#layout) for the repository layout.
 
+## Product
+
+- **Purpose:** a Neovim GUI for Windows with built-in Copilot chat, plus an Android companion app.
+- **User:** a single user, on their own devices.
+
+Never needed; do not add code, options or checks for:
+
+- a macOS or Linux desktop app, or an iOS app
+- an editor engine other than Neovim
+- an AI provider other than Copilot
+- several people editing together
+
 ## Code review
 
 Complete the [code review](.github/agents/code-review.md) before reporting changes ready, opening a PR, or merging it.
