@@ -26,6 +26,7 @@ struct CodePoint {
 static CodePoint decodeCodePoint(const QByteArray &bytes, qsizetype index) {
     const auto lead = static_cast<unsigned char>(bytes[index]);
     if(lead < 0x80) return { 1, lead };
+
     CodePoint decoded;
     unsigned char maximum = 0xBF;
     unsigned char minimum = 0x80;
@@ -42,6 +43,7 @@ static CodePoint decodeCodePoint(const QByteArray &bytes, qsizetype index) {
     } else {
         return {};
     }
+
     if(index + decoded.length > bytes.size()) return {};
     for(qsizetype i = 1; i < decoded.length; ++i) {
         const auto byte = static_cast<unsigned char>(bytes[index + i]);
@@ -57,6 +59,7 @@ static CodePoint decodeCodePoint(const QByteArray &bytes, qsizetype index) {
 static QString decodeUtf8(const QByteArray &bytes, qsizetype textBase, QList<qsizetype> *offsets) {
     QString text;
     text.reserve(bytes.size());
+
     qsizetype index = 0;
     while(index < bytes.size()) {
         const CodePoint codePoint = decodeCodePoint(bytes, index);
@@ -64,6 +67,7 @@ static QString decodeUtf8(const QByteArray &bytes, qsizetype textBase, QList<qsi
             offsets->append(textBase + text.size());
             for(qsizetype i = 1; i < codePoint.length; ++i) offsets->append(-1);
         }
+
         if(QChar::requiresSurrogates(codePoint.value)) {
             text.append(QChar(QChar::highSurrogate(codePoint.value)));
             text.append(QChar(QChar::lowSurrogate(codePoint.value)));
@@ -80,17 +84,20 @@ static QString decodeUtf8(const QByteArray &bytes, qsizetype textBase, QList<qsi
 static QVariantList chunkList(const CmdlineLine &line, QList<qsizetype> *offsets, QString *text) {
     QVariantList chunks;
     chunks.reserve(line.size());
+
     qsizetype textBase = 0;
     for(const CmdlineChunk &chunk: line) {
         const QString chunkText = decodeUtf8(chunk.utf8, textBase, offsets);
         textBase += chunkText.size();
         if(text) text->append(chunkText);
+
         chunks.append(QVariantMap{
             { QStringLiteral("attrId"), chunk.attrId },
             { QStringLiteral("highlightId"), chunk.highlightId },
             { QStringLiteral("text"), chunkText },
         });
     }
+
     if(offsets) offsets->append(textBase);
     return chunks;
 }
@@ -103,6 +110,7 @@ static std::expected<qsizetype, QString> cursorAt(const QList<qsizetype> &offset
                                                   qsizetype position) {
     if(position < 0)
         return std::unexpected(QStringLiteral("cursor byte offset %1 is negative").arg(position));
+
     qsizetype byteOffset = std::min(position, offsets.size() - 1);
     while(offsets[byteOffset] < 0) --byteOffset;
     if(byteOffset != position)
@@ -223,6 +231,7 @@ std::expected<void, QString> CmdlineModel::hide(int level) {
     if(level < 1) return std::unexpected(nonPositiveLevel(level));
     const qsizetype row = rowForLevel(level);
     if(row < 0) return {};
+
     const int previousActiveLevel = activeLevel();
     beginRemoveRows({}, static_cast<int>(row), static_cast<int>(row));
     m_levels.removeAt(row);
@@ -256,6 +265,7 @@ std::expected<void, QString> CmdlineModel::setPosition(int level, qsizetype posi
     const auto cursor = cursorAt(current.textOffsets, position);
     if(!cursor) return std::unexpected(cursor.error());
     if(current.cursorTextOffset == *cursor) return {};
+
     current.cursorTextOffset = *cursor;
     const QModelIndex changed = index(static_cast<int>(row));
     emit dataChanged(changed, changed, { CursorGraphemeRole, CursorTextOffsetRole });
@@ -266,6 +276,7 @@ void CmdlineModel::setPromptStyle(int highlightId, const QVariantMap &style) {
     const auto existing = m_promptStyles.constFind(highlightId);
     if(existing != m_promptStyles.cend() && *existing == style) return;
     m_promptStyles.insert(highlightId, style);
+
     for(qsizetype row = 0; row < m_levels.size(); ++row) {
         if(m_levels[row].highlightId != highlightId) continue;
         const QModelIndex changed = index(static_cast<int>(row));
@@ -279,6 +290,7 @@ std::expected<void, QString> CmdlineModel::setSpecialCharacter(int level, const 
     if(row < 0) return std::unexpected(invisibleLevel(level));
     Level &current = m_levels[row];
     if(current.specialCharacter == character && current.specialShift == shift) return {};
+
     current.specialCharacter = character;
     current.specialShift = shift;
     const QModelIndex changed = index(static_cast<int>(row));
@@ -292,10 +304,12 @@ std::expected<void, QString> CmdlineModel::show(int level, const CmdlineSession 
         return std::unexpected(QStringLiteral("indent %1 exceeds the rendering limit of %2")
                                    .arg(session.indent)
                                    .arg(kMaxRenderedIndent));
+
     Level next;
     next.chunks = chunkList(session.content, &next.textOffsets, &next.text);
     const auto cursor = cursorAt(next.textOffsets, session.position);
     if(!cursor) return std::unexpected(cursor.error());
+
     next.cursorTextOffset = *cursor;
     next.firstCharacter = session.firstCharacter;
     next.highlightId = session.highlightId;
@@ -312,6 +326,7 @@ std::expected<void, QString> CmdlineModel::show(int level, const CmdlineSession 
         emit dataChanged(changed, changed);
         return {};
     }
+
     const int previousActiveLevel = activeLevel();
     beginInsertRows({}, static_cast<int>(row), static_cast<int>(row));
     m_levels.insert(row, std::move(next));
@@ -324,6 +339,7 @@ void CmdlineModel::showBlock(const QList<CmdlineLine> &lines) {
     QList<QVariantList> chunks;
     chunks.reserve(lines.size());
     for(const CmdlineLine &line: lines) chunks.append(chunkList(line, nullptr, nullptr));
+
     m_block->replace(std::move(chunks));
     if(m_blockActive) return;
     m_blockActive = true;

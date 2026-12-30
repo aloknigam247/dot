@@ -1143,13 +1143,14 @@ fn fake_executable() -> &'static Path {
             .output()
             .unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+
         String::from_utf8(output.stdout)
             .unwrap()
             .lines()
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
-            .find_map(|msg| {
-                (msg["target"]["name"] == "fake_cli")
-                    .then(|| msg["executable"].as_str().map(PathBuf::from))
+            .find_map(|artifact| {
+                (artifact["target"]["name"] == "fake_cli")
+                    .then(|| artifact["executable"].as_str().map(PathBuf::from))
                     .flatten()
             })
             .expect("cargo did not report the fake CLI executable")
@@ -1258,6 +1259,7 @@ impl Fixture {
             .env_remove(STARTUP_TIMEOUT_VARIABLE)
             .stderr(Stdio::null())
             .stdout(Stdio::piped());
+
         match pathext {
             Some(pathext) => command.env("PATHEXT", pathext),
             None => command.env_remove("PATHEXT"),
@@ -1265,17 +1267,31 @@ impl Fixture {
         if let Some(timeout_ms) = timeout_ms {
             command.env(STARTUP_TIMEOUT_VARIABLE, timeout_ms.to_string());
         }
+
         command
     }
 
     fn message_pipe(&self) -> (std::fs::File, OwnedHandle) {
         let unique = self.root.path().file_name().unwrap().to_string_lossy().into_owned();
         let name = format!(r"\\.\pipe\dot_bridge_{}_{unique}", std::process::id());
-        let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        let pipe_name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+
         let mode = PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT;
-        // SAFETY: wide is a live, nul-terminated name, and null security attributes are allowed.
-        let handle = unsafe { CreateNamedPipeW(wide.as_ptr(), PIPE_ACCESS_INBOUND, mode, 1, 0, 65536, 0, ptr::null()) };
+        // SAFETY: pipe_name is a live, nul-terminated name, and null security attributes are allowed.
+        let handle = unsafe {
+            CreateNamedPipeW(
+                pipe_name.as_ptr(),
+                PIPE_ACCESS_INBOUND,
+                mode,
+                1,
+                0,
+                65536,
+                0,
+                ptr::null(),
+            )
+        };
         assert_ne!(handle, INVALID_HANDLE_VALUE, "{}", std::io::Error::last_os_error());
+
         // SAFETY: CreateNamedPipeW returned a new handle that nothing else owns.
         let server = unsafe { OwnedHandle::from_raw_handle(handle) };
         // Reading a server end that no client has connected to fails, so the client connects before the bridge starts.
@@ -1289,6 +1305,7 @@ impl Drop for Fixture {
         if !thread::panicking() {
             return;
         }
+
         // A failed test can leave a fake CLI running. Matching the full image path on the opened handle keeps a reused
         // PID from terminating a process outside this fixture.
         for entry in self.log().iter().filter(|entry| entry["event"] == "start") {
@@ -1298,6 +1315,7 @@ impl Drop for Fixture {
             let Some(pid) = entry["pid"].as_u64().and_then(|pid| u32::try_from(pid).ok()) else {
                 continue;
             };
+
             // SAFETY: OpenProcess takes no pointers and returns null or a new handle.
             let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, 0, pid) };
             if handle.is_null() {
@@ -1305,12 +1323,14 @@ impl Drop for Fixture {
             }
             // SAFETY: OpenProcess returned a new handle that nothing else owns.
             let process = unsafe { OwnedHandle::from_raw_handle(handle) };
+
             let mut image = vec![0u16; 32768];
             let mut size = image.len() as u32;
             // SAFETY: image holds size UTF-16 units, and both outlive the call on the live process handle.
             let queried =
                 unsafe { QueryFullProcessImageNameW(process.as_raw_handle(), 0, image.as_mut_ptr(), &mut size) } != 0;
             let actual = queried.then(|| PathBuf::from(OsString::from_wide(&image[..size as usize])));
+
             if actual.and_then(|path| path.canonicalize().ok()) == Some(expected) {
                 // SAFETY: the handle is live and was opened with terminate access.
                 unsafe { TerminateProcess(process.as_raw_handle(), 1) };
@@ -1331,6 +1351,7 @@ impl Bridge {
         let mut child = command.spawn().unwrap();
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().unwrap();
+
         // A rendezvous channel keeps the reader from draining stdout ahead of the test.
         let (tx, lines) = sync_channel(0);
         thread::spawn(move || {

@@ -139,8 +139,10 @@ class AhpConnection(private val endpoint: String, private val logger: ChatLogger
         closed = true
         webSocket?.cancel()
         webSocket = null
+
         _state.value = ConnectionState.Disconnected
         _progress.update { if (it.stage == ProgressStage.Failed) it else it.copy(stage = ProgressStage.Closed) }
+
         if (ownsClient) {
             httpClient.dispatcher.executorService.shutdown()
             httpClient.connectionPool.evictAll()
@@ -152,8 +154,9 @@ class AhpConnection(private val endpoint: String, private val logger: ChatLogger
      * action. Returns false when not connected or no chat is available yet.
      */
     override fun send(text: String): Boolean {
-        val ws = webSocket ?: return false
-        val chat = outboundChatUri ?: return false
+        val socket = webSocket ?: return false
+        val chatUri = outboundChatUri ?: return false
+
         val action =
             ChatTurnStartedAction(
                 type = ActionType.CHAT_TURN_STARTED,
@@ -163,13 +166,14 @@ class AhpConnection(private val endpoint: String, private val logger: ChatLogger
             )
         val params =
             DispatchActionParams(
-                channel = chat,
+                channel = chatUri,
                 clientSeq = clientSeq.getAndIncrement(),
                 action = StateActionChatTurnStarted(action),
             )
-        val note = AhpClientNotifications.dispatchAction(params)
-        return ws.send(
-            Ahp.json.encodeToString(JsonRpcNotification.serializer(DispatchActionParams.serializer()), note),
+        val notification = AhpClientNotifications.dispatchAction(params)
+
+        return socket.send(
+            Ahp.json.encodeToString(JsonRpcNotification.serializer(DispatchActionParams.serializer()), notification),
         )
     }
 
@@ -182,6 +186,7 @@ class AhpConnection(private val endpoint: String, private val logger: ChatLogger
     override fun selectSession(resource: String) {
         if (_selectedSession.value == resource) return
         _selectedSession.value = resource
+
         synchronized(ioLock) {
             readyTracking = true
             pending.values.filter { it.kind == PendingKind.Subscribe }.mapNotNullTo(awaitingReady) { it.channel }
@@ -196,6 +201,7 @@ class AhpConnection(private val endpoint: String, private val logger: ChatLogger
                 webSocket.cancel()
                 return
             }
+
             _state.value = ConnectionState.Connected
             advance(ProgressStage.Initializing, ProgressStage.Connecting)
             sendInitialize()
@@ -279,6 +285,7 @@ class AhpConnection(private val endpoint: String, private val logger: ChatLogger
             if (channel == null || !awaitingReady.remove(channel) || awaitingReady.isNotEmpty()) return
             if (hasTarget) readyTracking = false
         }
+
         if (hasTarget) {
             advance(ProgressStage.ChatReady, ProgressStage.Subscribing)
         } else {
@@ -287,39 +294,17 @@ class AhpConnection(private val endpoint: String, private val logger: ChatLogger
     }
 
     private fun dispatchFrame(text: String) {
-        val obj = Ahp.json.parseToJsonElement(text).jsonObject
-        val id = obj["id"]?.jsonPrimitive?.longOrNull
-        if (id != null && (obj.containsKey("result") || obj.containsKey("error"))) {
-            val pending = synchronized(ioLock) { pending.remove(id) } ?: return
-            if (obj.containsKey("error")) {
-                logger.error("rpc error id=$id kind=${pending.kind} err=${obj["error"]}", null)
-                onRpcError(pending, ((obj["error"] as? JsonObject)?.get("code") as? JsonPrimitive)?.longOrNull)
-                return
-            }
-            val result = obj["result"] ?: return
-            when (pending.kind) {
-                PendingKind.Initialize -> {
-                    val init = Ahp.json.decodeFromJsonElement(InitializeResult.serializer(), result)
-                    init.snapshots.forEach(::applySnapshot)
-                    advance(ProgressStage.Listing, ProgressStage.Initializing)
-                    sendListSessions()
-                }
-                PendingKind.ListSessions -> {
-                    val list = Ahp.json.decodeFromJsonElement(ListSessionsResult.serializer(), result)
-                    publishSessions(list.items.map { SessionInfo(it.resource, it.title) })
-                    advance(ProgressStage.CatalogReady, ProgressStage.Listing)
-                }
-                PendingKind.Subscribe -> {
-                    val sub = Ahp.json.decodeFromJsonElement(SubscribeResult.serializer(), result)
-                    sub.snapshot?.let(::applySnapshot)
-                    subscriptionSettled(pending.channel)
-                }
-            }
+        val frame = Ahp.json.parseToJsonElement(text).jsonObject
+        val id = frame["id"]?.jsonPrimitive?.longOrNull
+
+        if (id != null && (frame.containsKey("result") || frame.containsKey("error"))) {
+            handleRpcResponse(id, frame)
             return
         }
-        when (obj["method"]?.jsonPrimitive?.contentOrNull) {
+
+        when (frame["method"]?.jsonPrimitive?.contentOrNull) {
             "action" ->
-                obj["params"]?.let { params ->
+                frame["params"]?.let { params ->
                     try {
                         applyAction(Ahp.json.decodeFromJsonElement(ActionEnvelope.serializer(), params))
                     } catch (e: Exception) {
@@ -328,12 +313,43 @@ class AhpConnection(private val endpoint: String, private val logger: ChatLogger
                     }
                 }
             "root/sessionAdded" -> {
-                val summary = obj["params"]?.jsonObject?.get("summary")?.jsonObject
+                val summary = frame["params"]?.jsonObject?.get("summary")?.jsonObject
                 val resource = summary?.get("resource")?.jsonPrimitive?.contentOrNull
                 if (resource != null) {
                     val title = summary["title"]?.jsonPrimitive?.contentOrNull ?: resource
                     addSession(SessionInfo(resource, title))
                 }
+            }
+        }
+    }
+
+    private fun handleRpcResponse(id: Long, frame: JsonObject) {
+        val request = synchronized(ioLock) { pending.remove(id) } ?: return
+
+        if (frame.containsKey("error")) {
+            logger.error("rpc error id=$id kind=${request.kind} err=${frame["error"]}", null)
+            val code = ((frame["error"] as? JsonObject)?.get("code") as? JsonPrimitive)?.longOrNull
+            onRpcError(request, code)
+            return
+        }
+
+        val result = frame["result"] ?: return
+        when (request.kind) {
+            PendingKind.Initialize -> {
+                val initialization = Ahp.json.decodeFromJsonElement(InitializeResult.serializer(), result)
+                initialization.snapshots.forEach(::applySnapshot)
+                advance(ProgressStage.Listing, ProgressStage.Initializing)
+                sendListSessions()
+            }
+            PendingKind.ListSessions -> {
+                val catalog = Ahp.json.decodeFromJsonElement(ListSessionsResult.serializer(), result)
+                publishSessions(catalog.items.map { SessionInfo(it.resource, it.title) })
+                advance(ProgressStage.CatalogReady, ProgressStage.Listing)
+            }
+            PendingKind.Subscribe -> {
+                val subscription = Ahp.json.decodeFromJsonElement(SubscribeResult.serializer(), result)
+                subscription.snapshot?.let(::applySnapshot)
+                subscriptionSettled(request.channel)
             }
         }
     }
@@ -350,21 +366,22 @@ class AhpConnection(private val endpoint: String, private val logger: ChatLogger
         publishSessions(current + info)
     }
 
-    private fun applyAction(env: ActionEnvelope) {
-        val channel = env.channel
+    private fun applyAction(envelope: ActionEnvelope) {
+        val channel = envelope.channel
         val chat = chats[channel]
         if (chat != null) {
-            val action = env.action
+            val action = envelope.action
             chats[channel] =
                 if (action is StateActionChatDelta) foldChatDelta(chat, action.value) else chatReducer(chat, action)
-            recompute()
+            publishTranscript()
             return
         }
+
         val session = sessions[channel]
         if (session != null) {
-            val next = sessionReducer(session, env.action)
-            sessions[channel] = next
-            subscribeChatsOf(next)
+            val updatedSession = sessionReducer(session, envelope.action)
+            sessions[channel] = updatedSession
+            subscribeChatsOf(updatedSession)
         }
     }
 
@@ -379,6 +396,7 @@ class AhpConnection(private val endpoint: String, private val logger: ChatLogger
         val active = chat.activeTurn ?: return chat
         val parts = active.responseParts
         val index = parts.indexOfFirst { it is ResponsePartMarkdown && it.value.id == delta.partId }
+
         val nextParts =
             if (index >= 0) {
                 val existing = parts[index] as ResponsePartMarkdown
@@ -394,6 +412,7 @@ class AhpConnection(private val endpoint: String, private val logger: ChatLogger
                         ),
                     )
             }
+
         return chat.copy(activeTurn = active.copy(responseParts = nextParts))
     }
 
@@ -402,7 +421,7 @@ class AhpConnection(private val endpoint: String, private val logger: ChatLogger
             is SnapshotState.Chat -> {
                 chats[snapshot.resource] = state.value
                 if (outboundChatUri == null) outboundChatUri = snapshot.resource
-                recompute()
+                publishTranscript()
             }
             is SnapshotState.Session -> {
                 sessions[snapshot.resource] = state.value
@@ -456,7 +475,7 @@ class AhpConnection(private val endpoint: String, private val logger: ChatLogger
         webSocket?.send(Ahp.json.encodeToString(JsonRpcRequest.serializer(paramSerializer), request))
     }
 
-    private fun recompute() {
+    private fun publishTranscript() {
         _transcript.value = AhpTranscript.fromChats(chats.values)
     }
 

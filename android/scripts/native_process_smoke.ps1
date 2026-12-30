@@ -81,6 +81,7 @@ public sealed class DotChatNativeConsole : IDisposable {
             Require(CreatePipe(out outputRead, out outputWrite, ref security, 0), "CreatePipe(stdout)");
             Require(SetHandleInformation(inputWrite, 1, 0), "SetHandleInformation(stdin)");
             Require(SetHandleInformation(outputRead, 1, 0), "SetHandleInformation(stdout)");
+
             var startup = new StartupInfo {
                 Size = Marshal.SizeOf<StartupInfo>(), Flags = 0x101,
                 Input = inputRead, Output = outputWrite, Error = outputWrite
@@ -89,6 +90,7 @@ public sealed class DotChatNativeConsole : IDisposable {
             Require(CreateProcess(executable, new StringBuilder("\"" + executable + "\""), IntPtr.Zero,
                 IntPtr.Zero, true, 0x10, IntPtr.Zero, Path.GetDirectoryName(executable),
                 ref startup, out information), "CreateProcess(CREATE_NEW_CONSOLE)");
+
             try {
                 Process = Process.GetProcessById(information.ProcessId);
                 // Cache a handle while the child is alive so ExitCode stays readable after exit.
@@ -97,6 +99,7 @@ public sealed class DotChatNativeConsole : IDisposable {
                 CloseHandle(information.Process);
                 CloseHandle(information.Thread);
             }
+
             Input = new StreamWriter(new FileStream(new SafeFileHandle(inputWrite, true), FileAccess.Write),
                 new UTF8Encoding(false)) { AutoFlush = true };
             inputWrite = IntPtr.Zero;
@@ -135,17 +138,20 @@ $native = [DotChatNativeConsole]::new((Resolve-Path -LiteralPath $Executable).Pa
 try {
     $output = $native.Output.ReadToEndAsync()
     $native.Input.WriteLine("connect $Endpoint")
+
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
     while (-not (Test-Path -LiteralPath $SignalPath)) {
         if ($native.Process.HasExited) { throw "Native client exited before the Ctrl+C request." }
         if ([DateTime]::UtcNow -ge $deadline) { throw "Timed out waiting for peer-confirmed Ctrl+C request." }
         Start-Sleep -Milliseconds 20
     }
+
     $native.Process.Refresh()
     $peak = $native.Process.PeakWorkingSet64
     $native.SendCtrlC()
     if (-not $native.Process.WaitForExit(10000)) { throw "Native client did not exit within 10 seconds of Ctrl+C." }
     if (-not $output.Wait(5000)) { throw "Native output pipe did not close." }
+
     [ordered]@{
         eventDelivered = $true
         exitCode = $native.Process.ExitCode

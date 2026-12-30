@@ -91,8 +91,8 @@ class ChatClient(
         _connectionState.value = ConnectionState.Connecting
         _discovery.value = DiscoveryProgress(DiscoveryStage.Fetching)
         _hostProgress.value = emptyList()
-        val gen = ++generation
 
+        val discoveryGeneration = ++generation
         connectJob =
             scope.launch {
                 val hosts =
@@ -101,42 +101,26 @@ class ChatClient(
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (failure: Exception) {
-                        if (gen == generation) {
-                            _discovery.value =
-                                DiscoveryProgress(
-                                    DiscoveryStage.DirectFallback,
-                                    diagnostic = catalogDiagnostic(failure),
-                                )
-                            openConnection(id = target, label = "", endpoint = target)
-                        }
+                        if (discoveryGeneration == generation) connectDirectly(target, failure)
                         return@launch
                     }
-                if (gen != generation) return@launch
-                if (hosts.isEmpty()) {
-                    _discovery.value = DiscoveryProgress(DiscoveryStage.Empty)
-                    _connectionState.value = ConnectionState.Disconnected
-                } else {
-                    _discovery.value = DiscoveryProgress(DiscoveryStage.Catalogue, hostCount = hosts.size)
-                    hosts.forEach { host ->
-                        openConnection(
-                            id = host.id,
-                            label = host.label,
-                            endpoint = wsEndpoint(target, host.port),
-                        )
-                    }
-                }
+
+                if (discoveryGeneration != generation) return@launch
+                openDiscoveredHosts(target, hosts)
             }
     }
 
     /** Chooses which host session to observe and send to; scopes the transcript to it. */
     fun selectSession(session: SessionInfo) {
-        val conn = connections[session.hostId] ?: connections.values.firstOrNull() ?: return
-        active = conn
+        val connection = connections[session.hostId] ?: connections.values.firstOrNull() ?: return
+        active = connection
+
         transcriptJob?.cancel()
         _messages.value = emptyList()
         _selectedSession.value = session.resource
-        transcriptJob = scope.launch { conn.transcript.collect { _messages.value = it } }
-        conn.selectSession(session.resource)
+
+        transcriptJob = scope.launch { connection.transcript.collect { _messages.value = it } }
+        connection.selectSession(session.resource)
     }
 
     /**
@@ -176,34 +160,63 @@ class ChatClient(
         teardown()
     }
 
+    private fun connectDirectly(target: String, failure: Exception) {
+        _discovery.value =
+            DiscoveryProgress(
+                DiscoveryStage.DirectFallback,
+                diagnostic = catalogDiagnostic(failure),
+            )
+        openConnection(id = target, label = "", endpoint = target)
+    }
+
+    private fun openDiscoveredHosts(target: String, hosts: List<CatalogHost>) {
+        if (hosts.isEmpty()) {
+            _discovery.value = DiscoveryProgress(DiscoveryStage.Empty)
+            _connectionState.value = ConnectionState.Disconnected
+        } else {
+            _discovery.value = DiscoveryProgress(DiscoveryStage.Catalogue, hostCount = hosts.size)
+            hosts.forEach { host ->
+                openConnection(
+                    id = host.id,
+                    label = host.label,
+                    endpoint = wsEndpoint(target, host.port),
+                )
+            }
+        }
+    }
+
     private fun openConnection(id: String, label: String, endpoint: String) {
-        val conn = connectionFactory(endpoint)
-        connections[id] = conn
+        val connection = connectionFactory(endpoint)
+        connections[id] = connection
         hostLabels[id] = label
-        hostProgressById[id] = conn.progress.value
+        hostProgressById[id] = connection.progress.value
         hostStates[id] = ConnectionState.Connecting
+
         jobs +=
             scope.launch {
-                conn.availableSessions.collect { list ->
-                    hostSessions[id] = list.map { it.copy(hostId = id, hostLabel = label) }
+                connection.availableSessions.collect { availableSessions ->
+                    hostSessions[id] = availableSessions.map { it.copy(hostId = id, hostLabel = label) }
                     recomputeSessions()
                 }
             }
+
         jobs +=
             scope.launch {
-                conn.state.collect { state ->
+                connection.state.collect { state ->
                     hostStates[id] = state
                     recomputeState()
                 }
             }
+
         jobs +=
             scope.launch {
-                conn.progress.collect { progress ->
+                connection.progress.collect { progress ->
                     hostProgressById[id] = progress
                     recomputeHostProgress()
                 }
             }
-        conn.start()
+
+        connection.start()
     }
 
     /** Reflects the strongest host state: Connected if any host is up, else Connecting if any is dialling. */
@@ -236,12 +249,14 @@ class ChatClient(
     /** Cancels owned work and closes every connection; the generation bump makes in-flight discovery stale. */
     private fun teardown() {
         generation++
+
         connectJob?.cancel()
         connectJob = null
         transcriptJob?.cancel()
         transcriptJob = null
         jobs.forEach { it.cancel() }
         jobs.clear()
+
         connections.values.forEach { it.close() }
         connections.clear()
         hostLabels.clear()

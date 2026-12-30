@@ -26,27 +26,29 @@ static void appendNormalized(const QString &raw, QStringList &out) {
 }
 
 DotArgs parseArgv(int argc, const char *const *argv) {
-    DotArgs out;
-    QStringList logical;
-    for(int i = 1; i < argc; ++i) { appendNormalized(QString::fromLocal8Bit(argv[i]), logical); }
-    for(const QString &arg: logical) {
+    DotArgs arguments;
+    QStringList tokens;
+    for(int i = 1; i < argc; ++i) { appendNormalized(QString::fromLocal8Bit(argv[i]), tokens); }
+
+    for(const QString &arg: tokens) {
         if(arg == QStringLiteral("--help") || arg == QStringLiteral("-h")) {
-            out.helpRequested = true;
+            arguments.helpRequested = true;
             continue;
         }
         if(arg == QStringLiteral("--version") || arg == QStringLiteral("-v")) {
-            out.versionRequested = true;
+            arguments.versionRequested = true;
             continue;
         }
         if(arg == QStringLiteral("-")) {
             // Consumed by dot — forwarding to nvim --embed would conflict
             // with the RPC channel that already owns nvim's stdin.
-            out.stdinAsBuffer = true;
+            arguments.stdinAsBuffer = true;
             continue;
         }
-        out.editorArgs << arg;
+        arguments.editorArgs << arg;
     }
-    return out;
+
+    return arguments;
 }
 
 } // namespace dot

@@ -68,7 +68,8 @@ def raster(page, markup, size):
     svg = ET.fromstring(markup)
     svg.set("height", str(size))
     svg.set("width", str(size))
-    data = page.evaluate(
+
+    png_base64 = page.evaluate(
         """async ({markup, size}) => {
           const image = new Image();
           image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
@@ -81,7 +82,8 @@ def raster(page, markup, size):
         }""",
         {"markup": ET.tostring(svg, encoding="unicode"), "size": size},
     )
-    image = Image.open(io.BytesIO(base64.b64decode(data))).convert("RGBA")
+
+    image = Image.open(io.BytesIO(base64.b64decode(png_base64))).convert("RGBA")
     assert image.size == (size, size)
     assert image.getchannel("A").getextrema() == (0, 255), "Artwork must be visible with transparent surroundings"
     assert image.getpixel((0, 0))[3] == 0, "The transparent corner must not become a background plate"
@@ -93,32 +95,38 @@ def dib_icon(images):
     for size in ICO_SIZES:
         image = images[size]
         pixels = image.tobytes("raw", "BGRA", 0, -1)
-        stride = ((size + 31) // 32) * 4
-        mask = bytearray(stride * size)
+
+        # The one-bit transparency mask follows the pixels bottom-up, with rows padded to 32 bits.
+        mask_stride = ((size + 31) // 32) * 4
+        mask = bytearray(mask_stride * size)
         for y in range(size):
             for x in range(size):
                 if image.getpixel((x, size - y - 1))[3] == 0:
-                    mask[y * stride + x // 8] |= 1 << (7 - x % 8)
+                    mask[y * mask_stride + x // 8] |= 1 << (7 - x % 8)
+
         header = struct.pack("<IIIHHIIIIII", 40, size, size * 2, 1, 32, 0, len(pixels), 0, 0, 0, 0)
         frames.append(header + pixels + mask)
-    entries = bytearray()
+
+    directory_entries = bytearray()
     offset = 6 + len(frames) * 16
     for size, frame in zip(ICO_SIZES, frames, strict=True):
         dimension = size if size < 256 else 0
-        entries.extend(struct.pack("<BBBBHHII", dimension, dimension, 0, 0, 1, 32, len(frame), offset))
+        directory_entries.extend(struct.pack("<BBBBHHII", dimension, dimension, 0, 0, 1, 32, len(frame), offset))
         offset += len(frame)
-    result = struct.pack("<HHH", 0, 1, len(frames)) + entries + b"".join(frames)
-    decoded = Image.open(io.BytesIO(result))
+
+    icon_bytes = struct.pack("<HHH", 0, 1, len(frames)) + directory_entries + b"".join(frames)
+    decoded = Image.open(io.BytesIO(icon_bytes))
     assert decoded.ico.sizes() == {(size, size) for size in ICO_SIZES}
     for size in ICO_SIZES:
         assert decoded.ico.getimage((size, size)).convert("RGBA").tobytes() == images[size].tobytes()
-    return result
+    return icon_bytes
 
 
 def export(check):
     outputs = {}
     sources = {}
     labels = {"dot": "dot", **{f"owl_{state}": f"dot owl: {label}" for state, label in STATES}}
+
     for stem, label in labels.items():
         for master, suffix in (("large", ""), ("small", "_small")):
             name = f"{stem}{suffix}"
@@ -128,6 +136,7 @@ def export(check):
             assert svg.attrib["data-master"] == master
             assert svg.attrib["height"] == svg.attrib["width"] == "1024"
             assert svg.attrib["viewBox"] == "0 0 1024 1024"
+
             if stem.startswith("owl_"):
                 assert svg.attrib["data-state"] == stem.removeprefix("owl_")
                 face = svg.find(f"{{{NS}}}g[@class='owl-face']")
@@ -135,18 +144,21 @@ def export(check):
                 assert all(node.tag in (f"{{{NS}}}defs", f"{{{NS}}}style") or node is face for node in svg)
                 glints = [node for node in svg.iter(f"{{{NS}}}circle") if node.get("fill") == "#fff"]
                 assert len(glints) == (2 if master == "large" else 0)
+
             if stem == "owl_working":
                 assert svg.attrib["data-animation"] == "focused-scan"
                 assert svg.attrib["data-duration"] == "1.8"
                 assert re.findall(r"@keyframes\s+([\w-]+)", markup) == ["focused-scan"]
             else:
                 assert not svg.findall(f"{{{NS}}}style")
+
             sources[name] = markup
     assert {path.stem for path in ROOT.glob("owl_*.svg")} <= sources.keys()
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="msedge", headless=True)
         page = browser.new_page(viewport={"height": 1024, "width": 1024})
+
         for suffix in ("", "_small"):
             page.set_content(sources[f"owl_needs{suffix}"])
             assert page.evaluate("""() => {
@@ -154,15 +166,18 @@ def export(check):
                 .map(eye => eye.getBoundingClientRect()).sort((left, right) => left.left - right.left);
               return eyes.length === 2 && eyes[0].right < eyes[1].left;
             }"""), "Needs you irises must not overlap"
+
             page.emulate_media(reduced_motion="no-preference")
             page.set_content(sources[f"owl_working{suffix}"])
             assert page.evaluate(MOTION_CHECK), "Pupils/highlights must scan downward together under fixed lids"
+
             page.emulate_media(reduced_motion="reduce")
             assert page.evaluate("""() => {
               const svg = document.querySelector("svg");
               return svg.getAnimations({subtree: true}).length === 0 &&
                 [...svg.querySelectorAll(".a-pu")].every(node => getComputedStyle(node).transform === "none");
             }"""), "Reduced motion must pause the Focused scan"
+
         app_images = {}
         for stem in labels:
             if stem == "owl_working":
@@ -174,14 +189,17 @@ def export(check):
                 assert raster(page, markup, size).tobytes() == image.tobytes(), (
                     f"Nondeterministic raster: {stem}, {size}px"
                 )
+
                 buffer = io.BytesIO()
                 image.save(buffer, format="PNG")
                 outputs[f"png/{stem}_{size}.png"] = buffer.getvalue()
                 if stem == "dot":
                     app_images[size] = image
         browser.close()
+
     outputs["android/drawable-nodpi/owl_idle.png"] = outputs["png/owl_idle_256.png"]
     outputs["dot.ico"] = dib_icon(app_images)
+
     for name, content in sorted(outputs.items()):
         path = ROOT.joinpath(name)
         if check:

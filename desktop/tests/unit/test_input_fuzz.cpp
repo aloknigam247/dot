@@ -116,78 +116,84 @@ QString randomMultibyte(std::mt19937_64 &rng) {
     // Pull a random non-ASCII BMP codepoint (avoid surrogates and control range).
     std::uniform_int_distribution<uint32_t> dist(0x00A1, 0xFFFD);
     while(true) {
-        const uint32_t cp = dist(rng);
-        if(cp >= 0xD800 && cp <= 0xDFFF) continue;
-        return QString(QChar(static_cast<char16_t>(cp)));
+        const uint32_t codePoint = dist(rng);
+        if(codePoint >= 0xD800 && codePoint <= 0xDFFF) continue;
+        return QString(QChar(static_cast<char16_t>(codePoint)));
     }
 }
 
 GeneratedEvent makeEvent(std::mt19937_64 &rng) {
-    GeneratedEvent g;
+    GeneratedEvent event;
     std::uniform_int_distribution<size_t> keyDist(0, kKeyPool.size() - 1);
-    g.key = kKeyPool[keyDist(rng)];
+    event.key = kKeyPool[keyDist(rng)];
 
     Qt::KeyboardModifiers mods = Qt::NoModifier;
     std::uniform_int_distribution<int> coin(0, 1);
     for(const auto bit: kModBits) {
         if(coin(rng)) mods |= bit;
     }
-    g.mods = mods;
+    event.mods = mods;
 
-    // Text selection strategy.
-    std::uniform_int_distribution<int> texPick(0, 9);
-    const int p = texPick(rng);
-    if(p < 5) {
-        g.text = naturalText(g.key, g.mods);
-    } else if(p < 7) {
-        g.text = QString();
-    } else if(p < 9) {
-        g.text = randomMultibyte(rng);
+    std::uniform_int_distribution<int> textChoice(0, 9);
+    const int choice = textChoice(rng);
+    if(choice < 5) {
+        event.text = naturalText(event.key, event.mods);
+    } else if(choice < 7) {
+        event.text = QString();
+    } else if(choice < 9) {
+        event.text = randomMultibyte(rng);
     } else {
         // Random ASCII printable.
         std::uniform_int_distribution<int> ascii(0x20, 0x7E);
-        g.text = QString(QChar(static_cast<char16_t>(ascii(rng))));
+        event.text = QString(QChar(static_cast<char16_t>(ascii(rng))));
     }
-    return g;
+    return event;
 }
 
 // Validate that `s` contains only well-formed bracketed tokens.
 // Returns empty string on success, or an error message on failure.
 QString validateBrackets(const QString &s) {
-    int i = 0;
-    const int n = static_cast<int>(s.size());
-    while(i < n) {
-        const QChar c = s.at(i);
+    int offset = 0;
+    const int length = static_cast<int>(s.size());
+
+    while(offset < length) {
+        const QChar c = s.at(offset);
         // A bare '>' outside any token is a literal character (vim keycode
         // grammar only treats '>' specially when it closes an open '<').
         if(c == QChar('<')) {
             // Find the matching '>'. Disallow nested '<'.
-            int j = i + 1;
-            while(j < n && s.at(j) != QChar('>')) {
-                if(s.at(j) == QChar('<')) {
+            int closing = offset + 1;
+            while(closing < length && s.at(closing) != QChar('>')) {
+                if(s.at(closing) == QChar('<')) {
                     return QStringLiteral("nested '<' at index %1 inside token starting at %2")
-                        .arg(j)
-                        .arg(i);
+                        .arg(closing)
+                        .arg(offset);
                 }
-                ++j;
+                ++closing;
             }
-            if(j >= n) { return QStringLiteral("unterminated '<' at index %1").arg(i); }
-            const QString token = s.mid(i + 1, j - i - 1);
+            if(closing >= length) {
+                return QStringLiteral("unterminated '<' at index %1").arg(offset);
+            }
+
+            const QString token = s.mid(offset + 1, closing - offset - 1);
             // Lenient shape: non-empty, no embedded whitespace. Nvim accepts a
             // wide variety of single-byte key names and printable characters
             // (e.g. <M-;>, <C-\>) so we don't try to enumerate them here.
-            if(token.isEmpty()) { return QStringLiteral("empty token \"<>\" at index %1").arg(i); }
-            for(const QChar tc: token) {
-                if(tc.isSpace()) {
+            if(token.isEmpty()) {
+                return QStringLiteral("empty token \"<>\" at index %1").arg(offset);
+            }
+            for(const QChar tokenChar: token) {
+                if(tokenChar.isSpace()) {
                     return QStringLiteral("whitespace inside token \"<%1>\" at index %2")
                         .arg(token)
-                        .arg(i);
+                        .arg(offset);
                 }
             }
-            i = j + 1;
+
+            offset = closing + 1;
             continue;
         }
-        ++i;
+        ++offset;
     }
     return {};
 }

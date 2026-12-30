@@ -17,21 +17,24 @@ CellMetrics computeCellMetrics(const QFontMetricsF &fm, int linespace, qreal dpr
     // of this function snapped to whole device pixels, which made cellWidth
     // fractional in logical pixels and broke window sizing).
     const qreal safeDpr = (dpr > 0.0) ? dpr : 1.0;
-    const qreal extra = static_cast<qreal>(std::max(0, linespace));
+    const qreal extraHeight = static_cast<qreal>(std::max(0, linespace));
+
     int unit = 1;
-    for(int q = 1; q <= 16; ++q) {
-        if(std::abs((safeDpr * q) - std::round(safeDpr * q)) < 1e-3) {
-            unit = q;
+    for(int denominator = 1; denominator <= 16; ++denominator) {
+        if(std::abs((safeDpr * denominator) - std::round(safeDpr * denominator)) < 1e-3) {
+            unit = denominator;
             break;
         }
     }
-    const auto snapUnit = [unit](qreal v) -> qreal {
-        const auto u = static_cast<qreal>(unit);
-        return std::max(u, std::round(v / u) * u);
+
+    const auto snapToUnit = [unit](qreal dimension) -> qreal {
+        const auto step = static_cast<qreal>(unit);
+        return std::max(step, std::round(dimension / step) * step);
     };
-    const qreal width = snapUnit(fm.horizontalAdvance(QLatin1Char('M')));
-    const qreal height = snapUnit(fm.height() + extra);
-    qreal baseline = std::round(fm.ascent() + (extra / 2.0));
+    const qreal width = snapToUnit(fm.horizontalAdvance(QLatin1Char('M')));
+    const qreal height = snapToUnit(fm.height() + extraHeight);
+
+    qreal baseline = std::round(fm.ascent() + (extraHeight / 2.0));
     baseline = std::max(baseline, 0.0);
     baseline = std::min(baseline, height);
     return CellMetrics{ width, height, baseline };

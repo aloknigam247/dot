@@ -54,11 +54,12 @@ pub async fn resolve_cli(cwd: &Path, limit: Duration) -> Result<(Client, CliReso
     let path = std::env::var_os("PATH");
     let pathext = std::env::var_os("PATHEXT");
     let extensions = executable_extensions(pathext.as_deref());
+
     // Relative PATH entries would make discovery depend on the working directory.
     for dir in std::env::split_paths(path.as_deref().unwrap_or_default()).filter(|dir| dir.is_absolute()) {
         for extension in &extensions {
             let candidate = dir.join(format!("{CLI_NAME}{extension}"));
-            if candidate.is_file() && !reports.iter().any(|r: &CandidateReport| r.path == candidate) {
+            if candidate.is_file() && !reports.iter().any(|report: &CandidateReport| report.path == candidate) {
                 match handshake_candidate(&candidate, cwd, limit).await {
                     Ok(resolved) => return Ok(resolved),
                     Err(report) => reports.push(report),
@@ -66,14 +67,17 @@ pub async fn resolve_cli(cwd: &Path, limit: Duration) -> Result<(Client, CliReso
             }
         }
     }
+
     if reports.is_empty() {
         return Err(ResolveError::NotFound);
     }
+
     for report in &mut reports {
         if matches!(report.outcome, CandidateOutcome::ProtocolMismatch) {
             report.cli_version = probe_version(&report.path, cwd, limit).await;
         }
     }
+
     Err(ResolveError::Unusable(reports))
 }
 
@@ -99,6 +103,7 @@ async fn handshake_candidate(
                 .with_program(CliProgram::Path(path.to_path_buf()))
                 .with_working_directory(cwd),
         ));
+
     let client = match timeout(limit, Client::start(options)).await {
         Err(_) => return Err(timed_out(path, limit)),
         Ok(Err(error)) => {
@@ -111,32 +116,35 @@ async fn handshake_candidate(
                     path: path.to_path_buf(),
                     required_protocol: Some(REQUIRED_PROTOCOL),
                 },
-                _ => report(path, CandidateOutcome::StartupFailed, error.to_string()),
+                _ => failure_report(path, CandidateOutcome::StartupFailed, error.to_string()),
             });
         }
         Ok(Ok(client)) => client,
     };
+
     // The SDK accepts a handshake without a protocol version, which cannot prove compatibility.
     if client.protocol_version() != Some(REQUIRED_PROTOCOL) {
         client.force_stop();
-        return Err(report(
+        return Err(failure_report(
             path,
             CandidateOutcome::ProtocolUnverified,
             "handshake completed without reporting a protocol version".to_owned(),
         ));
     }
-    let resolution = describe(&client, path, limit).await;
+
+    let resolution = describe_cli(&client, path, limit).await;
     Ok((client, resolution))
 }
 
 // Version and auth are reported only when the CLI answers in time; neither decides whether the CLI is usable.
-async fn describe(client: &Client, path: &Path, limit: Duration) -> CliResolution {
-    let (status, auth_status) = tokio::join!(
+async fn describe_cli(client: &Client, path: &Path, limit: Duration) -> CliResolution {
+    let (status_result, auth_result) = tokio::join!(
         timeout(limit, client.get_status()),
         timeout(limit, client.get_auth_status())
     );
-    let version = status.ok().and_then(Result::ok).map(|status| status.version);
-    let (auth, auth_error) = match auth_status {
+
+    let version = status_result.ok().and_then(Result::ok).map(|status| status.version);
+    let (auth, auth_error) = match auth_result {
         Ok(Ok(status)) if status.is_authenticated => (AuthStatus::SignedIn, None),
         Ok(Ok(_)) => (AuthStatus::SignedOut, None),
         Ok(Err(error)) => (AuthStatus::Unknown, Some(error.to_string())),
@@ -145,6 +153,7 @@ async fn describe(client: &Client, path: &Path, limit: Duration) -> CliResolutio
             Some(format!("no auth status within {} ms", limit.as_millis())),
         ),
     };
+
     CliResolution {
         auth,
         auth_error,
@@ -167,18 +176,22 @@ async fn probe_version(path: &Path, cwd: &Path, limit: Duration) -> Option<Strin
         .stdout(Stdio::piped())
         .spawn()
         .ok()?;
+
     // Killing a .cmd or .bat wrapper stops only cmd.exe; the job also stops processes it starts after assignment.
     let Some(_job) = child.raw_handle().and_then(kill_on_close_job) else {
         let _ = child.kill().await;
         return None;
     };
+
     let reader = child.stdout.take()?;
     let writer = child.stdin.take()?;
     let client = Client::from_streams(ClientMode::CodingAgent, reader, writer, cwd.to_path_buf()).ok()?;
-    let status = timeout(limit, client.get_status()).await;
+    let status_result = timeout(limit, client.get_status()).await;
+
     client.force_stop();
     let _ = child.kill().await;
-    status.ok()?.ok().map(|status| status.version)
+
+    status_result.ok()?.ok().map(|status| status.version)
 }
 
 fn kill_on_close_job(process: HANDLE) -> Option<OwnedHandle> {
@@ -187,12 +200,14 @@ fn kill_on_close_job(process: HANDLE) -> Option<OwnedHandle> {
     if handle.is_null() {
         return None;
     }
+
     // SAFETY: CreateJobObjectW returned a new handle that nothing else owns.
     let job = unsafe { OwnedHandle::from_raw_handle(handle) };
+
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     // SAFETY: limits has the layout of the selected information class and outlives the call.
-    let limited = unsafe {
+    let kill_on_close_set = unsafe {
         SetInformationJobObject(
             job.as_raw_handle(),
             JobObjectExtendedLimitInformation,
@@ -200,11 +215,12 @@ fn kill_on_close_job(process: HANDLE) -> Option<OwnedHandle> {
             size_of_val(&limits) as u32,
         )
     } != 0;
+
     // SAFETY: the job handle is live, and the caller's unreaped child keeps the process handle live.
-    (limited && unsafe { AssignProcessToJobObject(job.as_raw_handle(), process) } != 0).then_some(job)
+    (kill_on_close_set && unsafe { AssignProcessToJobObject(job.as_raw_handle(), process) } != 0).then_some(job)
 }
 
-fn report(path: &Path, outcome: CandidateOutcome, message: String) -> CandidateReport {
+fn failure_report(path: &Path, outcome: CandidateOutcome, message: String) -> CandidateReport {
     CandidateReport {
         cli_protocol: None,
         cli_version: None,
@@ -216,7 +232,7 @@ fn report(path: &Path, outcome: CandidateOutcome, message: String) -> CandidateR
 }
 
 fn timed_out(path: &Path, limit: Duration) -> CandidateReport {
-    report(
+    failure_report(
         path,
         CandidateOutcome::TimedOut,
         format!("no protocol handshake within {} ms", limit.as_millis()),

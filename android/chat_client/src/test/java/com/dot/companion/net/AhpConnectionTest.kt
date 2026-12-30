@@ -178,9 +178,11 @@ class AhpConnectionTest {
         await(conn.progress) { it.stage == ProgressStage.Initializing }
         assertEquals(ConnectionState.Connected, conn.state.value)
         assertNull(frames.poll(100, TimeUnit.MILLISECONDS))
+
         respond(initialize, InitializeResult.serializer(), initialized())
         val list = nextFrame()
         assertEquals(ProgressStage.Listing, conn.progress.value.stage)
+
         respond(list, ListSessionsResult.serializer(), ListSessionsResult(items = emptyList()))
         await(conn.progress) { it.stage == ProgressStage.CatalogReady }
         assertTrue(conn.availableSessions.value.isEmpty())
@@ -203,9 +205,11 @@ class AhpConnectionTest {
                 )
             }.toString(),
         )
+
         val failed = await(conn.progress) { it.stage == ProgressStage.Failed }
         assertEquals(ProgressStage.Initializing, failed.failedDuring)
         assertEquals(Diagnostic("initialize", "rpc error -32001"), failed.diagnostic)
+
         await(conn.state) { it == ConnectionState.Disconnected }
         conn.close()
         assertEquals(failed, conn.progress.value)
@@ -219,14 +223,17 @@ class AhpConnectionTest {
         val malformed = await(conn.progress) { it.diagnostic?.operation == "frame" }
         assertEquals(ProgressStage.ChatReady, malformed.stage)
         assertFalse(malformed.toString().contains("secret-token"))
+
         peer().send(notification("action", buildJsonObject { put("secret", "token") }))
         val action = await(conn.progress) { it.diagnostic?.operation == "action" }
         assertEquals(ProgressStage.ChatReady, action.stage)
         assertFalse(action.toString().contains("token"))
+
         peer().close(1000, "secret-token")
         val closed = await(conn.progress) { it.stage == ProgressStage.Failed }
         assertEquals(ProgressStage.ChatReady, closed.failedDuring)
         assertEquals(Diagnostic("websocket", "closed by peer (code 1000)"), closed.diagnostic)
+
         assertEquals("IOException", Redaction.failure(IOException("Authorization: secret-token")))
         assertEquals("wss://host/chat?token=***", Redaction.endpoint("wss://user:secret@host/chat?token=value#secret"))
     }

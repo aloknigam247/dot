@@ -39,6 +39,7 @@ function setAndroidVersion() {
 
   const currentVersion = nameMatches[0][2];
   validateVersionUpdate(currentVersion);
+
   const currentCode = BigInt(codeMatches[0][2]);
   const nextCode = currentVersion === version ? currentCode : currentCode + 1n;
   if (currentCode < 1n || nextCode > 2100000000n) {
@@ -55,9 +56,11 @@ function setAndroidVersion() {
 function setDotVersion() {
   const cmakePattern = /^(project\(dot[ \t]+LANGUAGES[ \t]+CXX[ \t]+VERSION[ \t]+)([^ \t\r\n)]+)(\))/gm;
   const manifestPattern = /^([ \t]*"version"[ \t]*:[ \t]*")([^"\r\n]+)(")/gm;
+
   const cmakeFile = path.join("desktop", "CMakeLists.txt");
   const cmakeContent = readFileSync(cmakeFile, "utf8");
   const cmakeMatches = [...cmakeContent.matchAll(cmakePattern)];
+
   const manifestFile = path.join("desktop", "vcpkg.json");
   const manifestContent = readFileSync(manifestFile, "utf8");
   const manifest = JSON.parse(manifestContent);

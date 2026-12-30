@@ -54,18 +54,19 @@ class ChatClientTest {
 
     @Test
     fun `blank endpoint is a no-op`() {
-        val vm = client { error("should not fetch") }
-        vm.setEndpoint("   ")
-        vm.connect()
-        assertEquals(ConnectionState.Disconnected, vm.connectionState.value)
+        val chatClient = client { error("should not fetch") }
+        chatClient.setEndpoint("   ")
+        chatClient.connect()
+
+        assertEquals(ConnectionState.Disconnected, chatClient.connectionState.value)
         assertTrue(created.isEmpty())
     }
 
     @Test
     fun `catalog with hosts opens one connection per host and merges sessions`() {
-        val vm = client { listOf(CatalogHost("h1", 1001, "L1"), CatalogHost("h2", 1002, "L2")) }
-        vm.setEndpoint("host:8770")
-        vm.connect()
+        val chatClient = client { listOf(CatalogHost("h1", 1001, "L1"), CatalogHost("h2", 1002, "L2")) }
+        chatClient.setEndpoint("host:8770")
+        chatClient.connect()
 
         assertEquals(2, created.size)
         assertEquals("host:8770/ws/1001", created[0].first)
@@ -75,69 +76,73 @@ class ChatClientTest {
         created[0].second.sessionsFlow.value = listOf(SessionInfo("r1", "T1"))
         created[1].second.sessionsFlow.value = listOf(SessionInfo("r2", "T2"))
 
-        val merged = vm.sessions.value
+        val merged = chatClient.sessions.value
         assertEquals(listOf("r1", "r2"), merged.map { it.resource })
         assertEquals(SessionInfo("r1", "T1", hostId = "h1", hostLabel = "L1"), merged[0])
         assertEquals(SessionInfo("r2", "T2", hostId = "h2", hostLabel = "L2"), merged[1])
-        assertEquals(DiscoveryProgress(DiscoveryStage.Catalogue, hostCount = 2), vm.discovery.value)
+        assertEquals(DiscoveryProgress(DiscoveryStage.Catalogue, hostCount = 2), chatClient.discovery.value)
     }
 
     @Test
     fun `connection state reflects the strongest host state`() {
-        val vm = client { listOf(CatalogHost("h1", 1001, "L1"), CatalogHost("h2", 1002, "L2")) }
-        vm.setEndpoint("host:8770")
-        vm.connect()
+        val chatClient = client { listOf(CatalogHost("h1", 1001, "L1"), CatalogHost("h2", 1002, "L2")) }
+        chatClient.setEndpoint("host:8770")
+        chatClient.connect()
 
         created[0].second.stateFlow.value = ConnectionState.Connecting
-        assertEquals(ConnectionState.Connecting, vm.connectionState.value)
+        assertEquals(ConnectionState.Connecting, chatClient.connectionState.value)
 
         created[1].second.stateFlow.value = ConnectionState.Connected
-        assertEquals(ConnectionState.Connected, vm.connectionState.value)
+        assertEquals(ConnectionState.Connected, chatClient.connectionState.value)
 
         created[0].second.stateFlow.value = ConnectionState.Disconnected
         created[1].second.stateFlow.value = ConnectionState.Disconnected
-        assertEquals(ConnectionState.Disconnected, vm.connectionState.value)
+        assertEquals(ConnectionState.Disconnected, chatClient.connectionState.value)
     }
 
     @Test
     fun `empty catalog stays disconnected and opens no connection`() {
-        val vm = client { emptyList() }
-        vm.setEndpoint("host:8770")
-        vm.connect()
+        val chatClient = client { emptyList() }
+        chatClient.setEndpoint("host:8770")
+        chatClient.connect()
 
-        assertEquals(ConnectionState.Disconnected, vm.connectionState.value)
-        assertEquals(DiscoveryProgress(DiscoveryStage.Empty), vm.discovery.value)
+        assertEquals(ConnectionState.Disconnected, chatClient.connectionState.value)
+        assertEquals(DiscoveryProgress(DiscoveryStage.Empty), chatClient.discovery.value)
         assertTrue(created.isEmpty())
     }
 
     @Test
     fun `catalog failure falls back to a single direct connection`() {
-        val vm = client { throw IllegalStateException("no /hosts here at user:secret@host") }
-        vm.setEndpoint("direct:9000")
-        vm.connect()
+        val chatClient = client { throw IllegalStateException("no /hosts here at user:secret@host") }
+        chatClient.setEndpoint("direct:9000")
+        chatClient.connect()
 
         assertEquals(1, created.size)
         assertEquals("direct:9000", created[0].first)
         assertTrue(created[0].second.started)
+
         val fallback = Diagnostic("GET /hosts", "IllegalStateException")
-        assertEquals(DiscoveryProgress(DiscoveryStage.DirectFallback, diagnostic = fallback), vm.discovery.value)
+        assertEquals(
+            DiscoveryProgress(DiscoveryStage.DirectFallback, diagnostic = fallback),
+            chatClient.discovery.value,
+        )
     }
 
     @Test
     fun `catalogue exception diagnostic is kept for the direct fallback`() {
-        val vm = client { throw CatalogException("GET /hosts", "HTTP 404") }
-        vm.setEndpoint("direct:9000")
-        vm.connect()
+        val chatClient = client { throw CatalogException("GET /hosts", "HTTP 404") }
+        chatClient.setEndpoint("direct:9000")
+        chatClient.connect()
 
         assertEquals(listOf("direct:9000"), created.map { it.first })
-        assertEquals(Diagnostic("GET /hosts", "HTTP 404"), vm.discovery.value.diagnostic)
+        assertEquals(Diagnostic("GET /hosts", "HTTP 404"), chatClient.discovery.value.diagnostic)
     }
 
     @Test
     fun `partial host failure remains visible`() {
-        val vm = client { listOf(CatalogHost("h1", 1001, "L1"), CatalogHost("h2", 1002, "L2")) }
-        vm.setEndpoint("host:8770")
-        vm.connect()
+        val chatClient = client { listOf(CatalogHost("h1", 1001, "L1"), CatalogHost("h2", 1002, "L2")) }
+        chatClient.setEndpoint("host:8770")
+        chatClient.connect()
 
         val ready = HostProgress(ProgressStage.CatalogReady)
         val failed =
@@ -146,129 +151,135 @@ class ChatClientTest {
         created[0].second.sessionsFlow.value = listOf(SessionInfo("r1", "T1"))
         created[1].second.progressFlow.value = failed
 
-        assertEquals(listOf(HostStatus("h1", "L1", ready), HostStatus("h2", "L2", failed)), vm.hostProgress.value)
-        assertEquals(listOf("r1"), vm.sessions.value.map { it.resource })
+        assertEquals(
+            listOf(HostStatus("h1", "L1", ready), HostStatus("h2", "L2", failed)),
+            chatClient.hostProgress.value,
+        )
+        assertEquals(listOf("r1"), chatClient.sessions.value.map { it.resource })
     }
 
     @Test
     fun `selectSession routes transcript and selects on the owning connection`() {
-        val vm = client { listOf(CatalogHost("h1", 1001, "L1"), CatalogHost("h2", 1002, "L2")) }
-        vm.setEndpoint("host:8770")
-        vm.connect()
+        val chatClient = client { listOf(CatalogHost("h1", 1001, "L1"), CatalogHost("h2", 1002, "L2")) }
+        chatClient.setEndpoint("host:8770")
+        chatClient.connect()
 
-        vm.selectSession(SessionInfo("r2", "T2", hostId = "h2", hostLabel = "L2"))
-        assertEquals("r2", vm.selectedSession.value)
+        chatClient.selectSession(SessionInfo("r2", "T2", hostId = "h2", hostLabel = "L2"))
+        assertEquals("r2", chatClient.selectedSession.value)
         assertEquals("r2", created[1].second.selected)
         assertNull(created[0].second.selected)
 
         val rows = listOf(UiMessage("m1", "assistant", "hi", streaming = false, kind = "markdown"))
         created[1].second.transcriptFlow.value = rows
-        assertEquals(rows, vm.messages.value)
+        assertEquals(rows, chatClient.messages.value)
     }
 
     @Test
     fun `selectSession falls back to first connection for an unknown host`() {
-        val vm = client { listOf(CatalogHost("h1", 1001, "L1")) }
-        vm.setEndpoint("host:8770")
-        vm.connect()
+        val chatClient = client { listOf(CatalogHost("h1", 1001, "L1")) }
+        chatClient.setEndpoint("host:8770")
+        chatClient.connect()
 
-        vm.selectSession(SessionInfo("r9", "T9", hostId = "missing"))
+        chatClient.selectSession(SessionInfo("r9", "T9", hostId = "missing"))
         assertEquals("r9", created[0].second.selected)
     }
 
     @Test
     fun `selectSession is a no-op without connections`() {
-        val vm = client { emptyList() }
-        vm.selectSession(SessionInfo("r1", "T1"))
-        assertNull(vm.selectedSession.value)
+        val chatClient = client { emptyList() }
+        chatClient.selectSession(SessionInfo("r1", "T1"))
+        assertNull(chatClient.selectedSession.value)
     }
 
     @Test
     fun `send trims and forwards to the active connection and ignores blank`() {
-        val vm = client { listOf(CatalogHost("h1", 1001, "L1"), CatalogHost("h2", 1002, "L2")) }
-        vm.setEndpoint("host:8770")
-        vm.connect()
-        vm.selectSession(SessionInfo("r2", "T2", hostId = "h2"))
+        val chatClient = client { listOf(CatalogHost("h1", 1001, "L1"), CatalogHost("h2", 1002, "L2")) }
+        chatClient.setEndpoint("host:8770")
+        chatClient.connect()
+        chatClient.selectSession(SessionInfo("r2", "T2", hostId = "h2"))
 
-        vm.send("   ")
-        vm.send("  hello  ")
+        chatClient.send("   ")
+        chatClient.send("  hello  ")
         assertTrue(created[0].second.sent.isEmpty())
         assertEquals(listOf("hello"), created[1].second.sent)
     }
 
     @Test
     fun `send without an active connection does nothing`() {
-        val vm = client { emptyList() }
-        vm.send("hello")
+        val chatClient = client { emptyList() }
+        chatClient.send("hello")
         assertTrue(created.isEmpty())
     }
 
     @Test
     fun `enqueue reports only the connection queue result`() {
-        val vm = client { listOf(CatalogHost("h1", 1001, "L1")) }
-        assertFalse(vm.enqueue("hello"))
-        vm.setEndpoint("host:8770")
-        vm.connect()
-        vm.selectSession(SessionInfo("r1", "T1", hostId = "h1"))
-        val conn = created.single().second
+        val chatClient = client { listOf(CatalogHost("h1", 1001, "L1")) }
+        assertFalse(chatClient.enqueue("hello"))
 
-        assertFalse(vm.enqueue("  "))
-        assertTrue(vm.enqueue("  hello  "))
-        conn.accepts = false
-        assertFalse(vm.enqueue("rejected"))
-        assertEquals(listOf("hello"), conn.sent)
+        chatClient.setEndpoint("host:8770")
+        chatClient.connect()
+        chatClient.selectSession(SessionInfo("r1", "T1", hostId = "h1"))
+        val connection = created.single().second
+
+        assertFalse(chatClient.enqueue("  "))
+        assertTrue(chatClient.enqueue("  hello  "))
+
+        connection.accepts = false
+        assertFalse(chatClient.enqueue("rejected"))
+        assertEquals(listOf("hello"), connection.sent)
     }
 
     @Test
     fun `disconnect cancels pending discovery and resets published state`() {
         val gate = CompletableDeferred<List<CatalogHost>>()
         var call = 0
-        val vm =
+        val chatClient =
             client {
                 if (call++ == 0) withContext(NonCancellable) { gate.await() } else listOf(CatalogHost("h1", 1001, "L1"))
             }
-        vm.setEndpoint("host:8770")
-        vm.connect()
-        assertEquals(DiscoveryStage.Fetching, vm.discovery.value.stage)
 
-        vm.disconnect()
+        chatClient.setEndpoint("host:8770")
+        chatClient.connect()
+        assertEquals(DiscoveryStage.Fetching, chatClient.discovery.value.stage)
+
+        chatClient.disconnect()
         gate.complete(listOf(CatalogHost("h0", 1000, "L0")))
         assertTrue(created.isEmpty())
-        assertEquals(DiscoveryProgress(), vm.discovery.value)
-        assertEquals(ConnectionState.Disconnected, vm.connectionState.value)
+        assertEquals(DiscoveryProgress(), chatClient.discovery.value)
+        assertEquals(ConnectionState.Disconnected, chatClient.connectionState.value)
 
-        vm.connect()
-        vm.selectSession(SessionInfo("r1", "T1", hostId = "h1"))
-        val conn = created.single().second
-        conn.stateFlow.value = ConnectionState.Connected
-        conn.sessionsFlow.value = listOf(SessionInfo("r1", "T1"))
-        conn.transcriptFlow.value = listOf(UiMessage("m1", "assistant", "hi", streaming = false))
+        chatClient.connect()
+        chatClient.selectSession(SessionInfo("r1", "T1", hostId = "h1"))
+        val connection = created.single().second
+        connection.stateFlow.value = ConnectionState.Connected
+        connection.sessionsFlow.value = listOf(SessionInfo("r1", "T1"))
+        connection.transcriptFlow.value = listOf(UiMessage("m1", "assistant", "hi", streaming = false))
 
-        vm.disconnect()
-        conn.sessionsFlow.value = listOf(SessionInfo("stale", "Stale"))
-        conn.progressFlow.value = HostProgress(ProgressStage.ChatReady)
-        conn.transcriptFlow.value = listOf(UiMessage("stale", "assistant", "stale", streaming = true))
+        chatClient.disconnect()
+        connection.sessionsFlow.value = listOf(SessionInfo("stale", "Stale"))
+        connection.progressFlow.value = HostProgress(ProgressStage.ChatReady)
+        connection.transcriptFlow.value = listOf(UiMessage("stale", "assistant", "stale", streaming = true))
 
-        assertTrue(conn.closed)
-        assertEquals("host:8770", vm.endpoint.value)
-        assertEquals(ConnectionState.Disconnected, vm.connectionState.value)
-        assertEquals(DiscoveryProgress(), vm.discovery.value)
-        assertTrue(vm.hostProgress.value.isEmpty())
-        assertTrue(vm.messages.value.isEmpty())
-        assertTrue(vm.sessions.value.isEmpty())
-        assertNull(vm.selectedSession.value)
-        assertFalse(vm.enqueue("late"))
+        assertTrue(connection.closed)
+        assertEquals("host:8770", chatClient.endpoint.value)
+        assertEquals(ConnectionState.Disconnected, chatClient.connectionState.value)
+        assertEquals(DiscoveryProgress(), chatClient.discovery.value)
+        assertTrue(chatClient.hostProgress.value.isEmpty())
+        assertTrue(chatClient.messages.value.isEmpty())
+        assertTrue(chatClient.sessions.value.isEmpty())
+        assertNull(chatClient.selectedSession.value)
+        assertFalse(chatClient.enqueue("late"))
         assertTrue(scope.isActive)
     }
 
     @Test
     fun `switchSession reconnects and closes the previous connections`() {
-        val vm = client { listOf(CatalogHost("h1", 1001, "L1")) }
-        vm.setEndpoint("host:8770")
-        vm.connect()
+        val chatClient = client { listOf(CatalogHost("h1", 1001, "L1")) }
+        chatClient.setEndpoint("host:8770")
+        chatClient.connect()
         val first = created[0].second
 
-        vm.switchSession()
+        chatClient.switchSession()
         assertTrue(first.closed)
         assertEquals(2, created.size)
         assertFalse(created[1].second.closed)
@@ -278,7 +289,7 @@ class ChatClientTest {
     fun `a stale in-flight discovery is discarded on reconnect`() {
         var call = 0
         val gate = CompletableDeferred<List<CatalogHost>>()
-        val vm =
+        val chatClient =
             ChatClient(
                 scope,
                 connectionFactory = factory(),
@@ -286,9 +297,9 @@ class ChatClientTest {
                     if (call++ == 0) gate.await() else listOf(CatalogHost("h2", 2002, "L2"))
                 },
             )
-        vm.setEndpoint("host:8770")
-        vm.connect()
-        vm.connect()
+        chatClient.setEndpoint("host:8770")
+        chatClient.connect()
+        chatClient.connect()
 
         gate.complete(listOf(CatalogHost("h1", 1001, "L1")))
 
@@ -298,13 +309,13 @@ class ChatClientTest {
 
     @Test
     fun `close tears down open connections`() {
-        val vm = client { listOf(CatalogHost("h1", 1001, "L1")) }
-        vm.setEndpoint("host:8770")
-        vm.connect()
-        val conn = created[0].second
+        val chatClient = client { listOf(CatalogHost("h1", 1001, "L1")) }
+        chatClient.setEndpoint("host:8770")
+        chatClient.connect()
+        val connection = created[0].second
 
-        vm.close()
-        assertTrue(conn.closed)
+        chatClient.close()
+        assertTrue(connection.closed)
         assertTrue(scope.isActive)
     }
 
@@ -312,7 +323,7 @@ class ChatClientTest {
     fun `non-cancellable stale discovery cannot open a connection after replacement`() {
         var call = 0
         val gate = CompletableDeferred<List<CatalogHost>>()
-        val vm =
+        val chatClient =
             client {
                 if (call++ == 0) {
                     withContext(NonCancellable) { gate.await() }
@@ -320,9 +331,9 @@ class ChatClientTest {
                     listOf(CatalogHost("h2", 2002))
                 }
             }
-        vm.setEndpoint("host:8770")
-        vm.connect()
-        vm.connect()
+        chatClient.setEndpoint("host:8770")
+        chatClient.connect()
+        chatClient.connect()
         gate.complete(listOf(CatalogHost("h1", 1001)))
 
         assertEquals(listOf("host:8770/ws/2002"), created.map { it.first })
@@ -334,7 +345,7 @@ class ChatClientTest {
             var cancelled = false
             var call = 0
             val gate = CompletableDeferred<List<CatalogHost>>()
-            val vm =
+            val chatClient =
                 client {
                     try {
                         if (call++ == 0) gate.await() else emptyList()
@@ -343,11 +354,11 @@ class ChatClientTest {
                         throw failure
                     }
                 }
-            vm.setEndpoint("host:8770")
-            vm.connect()
+            chatClient.setEndpoint("host:8770")
+            chatClient.connect()
             assertFalse(cancelled)
 
-            if (replace) vm.connect() else vm.close()
+            if (replace) chatClient.connect() else chatClient.close()
 
             assertTrue(cancelled)
             assertTrue(scope.isActive)
@@ -358,29 +369,32 @@ class ChatClientTest {
     @Test
     fun `replacement and close stop collecting old connection flows`() {
         for (replace in listOf(false, true)) {
-            val vm = client { listOf(CatalogHost("h1", 1001)) }
-            vm.setEndpoint("host:8770")
-            vm.connect()
-            vm.selectSession(SessionInfo("r1", "T1", hostId = "h1"))
+            val chatClient = client { listOf(CatalogHost("h1", 1001)) }
+            chatClient.setEndpoint("host:8770")
+            chatClient.connect()
+            chatClient.selectSession(SessionInfo("r1", "T1", hostId = "h1"))
             val old = created.last().second
             old.sessionsFlow.value = listOf(SessionInfo("r1", "T1"))
             old.stateFlow.value = ConnectionState.Connected
             old.transcriptFlow.value = listOf(UiMessage("m1", "assistant", "old", streaming = false))
 
-            if (replace) vm.switchSession() else vm.close()
+            if (replace) chatClient.switchSession() else chatClient.close()
 
-            val before = Triple(vm.connectionState.value, vm.sessions.value, vm.messages.value)
+            val before = Triple(chatClient.connectionState.value, chatClient.sessions.value, chatClient.messages.value)
             old.sessionsFlow.value = listOf(SessionInfo("stale", "Stale"))
             old.stateFlow.value = ConnectionState.Connecting
             old.transcriptFlow.value = listOf(UiMessage("stale", "assistant", "stale", streaming = true))
 
-            assertEquals(before, Triple(vm.connectionState.value, vm.sessions.value, vm.messages.value))
+            assertEquals(
+                before,
+                Triple(chatClient.connectionState.value, chatClient.sessions.value, chatClient.messages.value),
+            )
             assertEquals(0, old.sessionsFlow.subscriptionCount.value)
             assertEquals(0, old.stateFlow.subscriptionCount.value)
             assertEquals(0, old.transcriptFlow.subscriptionCount.value)
             assertTrue(old.closed)
             assertTrue(scope.isActive)
-            vm.close()
+            chatClient.close()
         }
     }
 

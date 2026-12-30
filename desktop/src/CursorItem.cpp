@@ -232,6 +232,7 @@ QRectF CursorItem::cursorRectAtPixel(QPointF cellTopLeft, qreal cellWidth, qreal
        !std::isfinite(cellTopLeft.y() + cellHeight)) {
         return {};
     }
+
     const qreal fraction = std::clamp(cellPercentage, 1, 100) / 100.0;
     QRectF rect(cellTopLeft, QSizeF(cellWidth, cellHeight));
     if(shape == CursorShape::Vertical) {
@@ -267,11 +268,12 @@ void CursorItem::onCursorActivity() {
 }
 
 void CursorItem::onModeBlinkChanged() {
-    if(const auto *m = mode()) {
-        m_blink.setBlinkParams(m->blinkWait(), m->blinkOn(), m->blinkOff());
+    if(const auto *modeInfo = mode()) {
+        m_blink.setBlinkParams(modeInfo->blinkWait(), modeInfo->blinkOn(), modeInfo->blinkOff());
     } else {
         m_blink.setBlinkParams(0, 0, 0);
     }
+
     m_blink.notifyActivity(m_clock.elapsed());
     rescheduleBlink();
     scheduleRepaint();
@@ -343,58 +345,58 @@ QSGNode *CursorItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData * /*d
     };
 
     const ColorPalette *colors = colorPalette();
-    const GridModel *g = grid();
-    const HighlightTable *h = hl();
-    if(!colors || !colors->cursorValid() || !g || !h || !window()) return commit();
-    const ModeInfo *m = mode();
+    const GridModel *gridModel = grid();
+    const HighlightTable *highlights = hl();
+    if(!colors || !colors->cursorValid() || !gridModel || !highlights || !window()) return commit();
 
-    const int active = g->activeGrid();
-    const int localRow = g->cursorRowOf(active);
-    const int localCol = g->cursorColOf(active);
-    if(localRow < 0 || localRow >= g->gridRows(active) || localCol < 0 ||
-       localCol >= g->gridCols(active)) {
+    const ModeInfo *modeInfo = mode();
+    const int activeGrid = gridModel->activeGrid();
+    const int localRow = gridModel->cursorRowOf(activeGrid);
+    const int localCol = gridModel->cursorColOf(activeGrid);
+    if(localRow < 0 || localRow >= gridModel->gridRows(activeGrid) || localCol < 0 ||
+       localCol >= gridModel->gridCols(activeGrid)) {
         return commit();
     }
 
     const bool cursorOn = m_blink.isOn(m_clock.elapsed());
-    const bool drawCursor = cursorOn || !m || !m->cursorStyleEnabled();
+    const bool drawCursor = cursorOn || !modeInfo || !modeInfo->cursorStyleEnabled();
     if(!drawCursor) return commit();
 
-    const QColor curColor = colors->cursorBackground();
-
-    const CursorShape shape = m && m->cursorStyleEnabled()
-                                  ? static_cast<CursorShape>(m->cursorShapeInt())
+    const QColor cursorColor = colors->cursorBackground();
+    const CursorShape shape = modeInfo && modeInfo->cursorStyleEnabled()
+                                  ? static_cast<CursorShape>(modeInfo->cursorShapeInt())
                                   : CursorShape::Block;
 
-    const QPointF drawPos(localCol * m_cellWidth, localRow * m_cellHeight);
-    const QRectF rect =
-        cursorRectAtPixel(drawPos, m_cellWidth, m_cellHeight, shape, m ? m->cellPercentage() : 100);
+    const QPointF cellOrigin(localCol * m_cellWidth, localRow * m_cellHeight);
+    const QRectF rect = cursorRectAtPixel(cellOrigin, m_cellWidth, m_cellHeight, shape,
+                                          modeInfo ? modeInfo->cellPercentage() : 100);
     if(rect.isEmpty()) return commit();
+
     const qreal radius = cornerRadiusFor(rect, m_cornerRadius);
     if(radius > 0) {
         if(!m_roundedBackground) {
             m_roundedBackground = new CursorBackgroundNode;
             m_blockRoot->appendChildNode(m_roundedBackground);
         }
-        roundedVisible = m_roundedBackground->update(rect, curColor, radius, *this);
-        if(!roundedVisible) m_blockPool.add(rect.intersected(boundingRect()), curColor);
+        roundedVisible = m_roundedBackground->update(rect, cursorColor, radius, *this);
+        if(!roundedVisible) m_blockPool.add(rect.intersected(boundingRect()), cursorColor);
     } else {
         if(m_roundedBackground) {
             m_blockRoot->removeChildNode(m_roundedBackground);
             delete m_roundedBackground;
             m_roundedBackground = nullptr;
         }
-        m_blockPool.add(rect.intersected(boundingRect()), curColor);
+        m_blockPool.add(rect.intersected(boundingRect()), cursorColor);
     }
 
     if(shape == CursorShape::Block) {
-        const Cell &cell = g->cell(active, localRow, localCol);
+        const Cell &cell = gridModel->cell(activeGrid, localRow, localCol);
         if(!cell.text.isEmpty()) {
             // Preserve the target cell's font style (italic/bold/strikethrough)
             // so the cursor glyph matches how it renders in the grid below.
             // Without this, an italic word would lose its slant under the
             // block cursor.
-            const HlAttr cellAttr = h->resolved(cell.hlId);
+            const HlAttr cellAttr = highlights->resolved(cell.hlId);
             QFont carryFont = m_font;
             carryFont.setItalic(cellAttr.italic);
             carryFont.setWeight(cellAttr.bold ? QFont::Bold : QFont::Normal);
@@ -404,14 +406,14 @@ QSGNode *CursorItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData * /*d
             // (QTBUG-116417) that collapses multi-glyph runs cannot bite here:
             // nothing is ever positioned relative to this glyph.
             m_textPool.addText(0, cell.text, carryFont, colors->cursorForeground(),
-                               QPointF(drawPos.x(), drawPos.y() + m_baseline));
+                               QPointF(cellOrigin.x(), cellOrigin.y() + m_baseline));
 
             if(cellAttr.underline) {
                 // The cursor block above overwrote the grid's underline at this
                 // cell, so redraw it on top of the block.
                 const qreal thickness =
                     std::max(1.0, std::round(QFontMetricsF(carryFont).lineWidth()));
-                m_linePool.add(QRectF(drawPos.x(), drawPos.y() + m_cellHeight - thickness,
+                m_linePool.add(QRectF(cellOrigin.x(), cellOrigin.y() + m_cellHeight - thickness,
                                       m_cellWidth, thickness)
                                    .intersected(boundingRect()),
                                colors->cursorForeground());

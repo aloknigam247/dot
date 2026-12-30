@@ -51,14 +51,16 @@ static void parseGuifont(const QString &guifont, QString &family, qreal &size) {
     if(guifont.isEmpty()) return;
     const auto parts = guifont.split(QLatin1Char(':'));
     if(parts.isEmpty()) return;
+
     family = parts.first();
     family.replace(QLatin1Char('_'), QLatin1Char(' '));
+
     for(int i = 1; i < parts.size(); ++i) {
-        const QString &p = parts.at(i);
-        if(p.startsWith(QLatin1Char('h')) && p.size() > 1) {
+        const QString &option = parts.at(i);
+        if(option.startsWith(QLatin1Char('h')) && option.size() > 1) {
             bool ok = false;
-            const qreal v = p.mid(1).toDouble(&ok);
-            if(ok) size = v;
+            const qreal pointSize = option.mid(1).toDouble(&ok);
+            if(ok) size = pointSize;
         }
     }
 }
@@ -72,11 +74,13 @@ GridItem::GridItem(QQuickItem *parent) :
     m_backgroundDefault->setZ(static_cast<qreal>(std::numeric_limits<qint32>::min()) - 1.0);
     m_backgroundCells->setObjectName(QStringLiteral("grid_cell_background"));
     m_backgroundCells->setZ((static_cast<qreal>(std::numeric_limits<qint32>::min()) / 2.0) - 0.5);
+
     setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton | Qt::MiddleButton);
     setAcceptHoverEvents(false);
     setFlag(ItemHasContents, true);
     setFlag(ItemIsFocusScope, true);
     setActiveFocusOnTab(true);
+
     m_font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     m_font.setPointSizeF(m_fontSize);
     m_font.setStyleHint(QFont::Monospace);
@@ -99,18 +103,20 @@ void GridItem::setConnector(NvimConnector *c) {
         disconnect(m_conn->grid(), nullptr, this, nullptr);
         disconnect(m_conn->highlights(), nullptr, this, nullptr);
     }
+
     m_conn = c;
     if(m_conn) {
         connect(m_conn, &NvimConnector::guifontChanged, this, &GridItem::onGuifontChanged);
         connect(m_conn, &NvimConnector::linespaceChanged, this, &GridItem::onLinespaceChanged);
         connect(m_conn, &NvimConnector::flush, this, &GridItem::onFlush);
-        if(const auto *g = grid()) {
-            connect(g, &GridModel::sizeChanged, this, &GridItem::invalidateRendering);
+        if(const auto *gridModel = grid()) {
+            connect(gridModel, &GridModel::sizeChanged, this, &GridItem::invalidateRendering);
         }
-        if(const auto *h = hl()) {
-            connect(h, &HighlightTable::changed, this, &GridItem::invalidateRendering);
+        if(const auto *highlights = hl()) {
+            connect(highlights, &HighlightTable::changed, this, &GridItem::invalidateRendering);
         }
     }
+
     emit connectorChanged();
     invalidateRendering();
 }
@@ -161,21 +167,24 @@ void GridItem::recomputeMetrics() {
     // forces the effective advance to equal cellWidth, so drawText layout
     // and cell math agree pixel-for-pixel.
     m_font.setLetterSpacing(QFont::AbsoluteSpacing, 0.0);
-    const QFontMetricsF fm(m_font);
+    const QFontMetricsF fontMetrics(m_font);
     m_metricsDpr = window() ? window()->devicePixelRatio() : 1.0;
-    const CellMetrics cm = computeCellMetrics(fm, m_linespace, m_metricsDpr);
-    m_cellWidth = cm.cellWidth;
-    m_cellHeight = cm.cellHeight;
-    m_baseline = cm.baseline;
-    const qreal nativeAdvance = fm.horizontalAdvance(QLatin1Char('M'));
+
+    const CellMetrics cellMetrics = computeCellMetrics(fontMetrics, m_linespace, m_metricsDpr);
+    m_cellWidth = cellMetrics.cellWidth;
+    m_cellHeight = cellMetrics.cellHeight;
+    m_baseline = cellMetrics.baseline;
+
+    const qreal nativeAdvance = fontMetrics.horizontalAdvance(QLatin1Char('M'));
     m_font.setLetterSpacing(QFont::AbsoluteSpacing, m_cellWidth - nativeAdvance);
 }
 
 void GridItem::onLinespaceChanged() {
     if(!m_conn) return;
-    const int ls = m_conn->linespace();
-    if(ls == m_linespace) return;
-    m_linespace = ls;
+    const int linespace = m_conn->linespace();
+    if(linespace == m_linespace) return;
+
+    m_linespace = linespace;
     recomputeMetrics();
     emit fontChanged();
     maybeResizeUi();
@@ -183,23 +192,26 @@ void GridItem::onLinespaceChanged() {
 }
 
 QFont GridItem::buildRunFont(const HlAttr &a) const {
-    QFont rf = m_font;
-    rf.setWeight(a.bold ? QFont::Bold : QFont::Normal);
-    rf.setItalic(a.italic);
-    rf.setStrikeOut(a.strikethrough);
-    return rf;
+    QFont runFont = m_font;
+    runFont.setWeight(a.bold ? QFont::Bold : QFont::Normal);
+    runFont.setItalic(a.italic);
+    runFont.setStrikeOut(a.strikethrough);
+    return runFont;
 }
 
 void GridItem::onGuifontChanged() {
     if(!m_conn) return;
+
     QString family = m_fontName;
     qreal size = m_fontSize;
     parseGuifont(m_conn->guifont(), family, size);
+
     m_fontName = family;
     m_fontSize = size;
     m_font.setFamily(family);
     m_font.setPointSizeF(size);
     recomputeMetrics();
+
     emit fontChanged();
     maybeResizeUi();
     invalidateRendering();
@@ -276,9 +288,10 @@ void GridItem::invalidateRendering() {
 
 const GridRuns &GridItem::preparedRuns() {
     if(m_preparedRevision != m_renderRevision) {
-        const GridModel *g = grid();
-        const HighlightTable *h = hl();
-        m_renderRuns = g && h ? buildGridRuns(*g, *h, m_gridId) : GridRuns{};
+        const GridModel *gridModel = grid();
+        const HighlightTable *highlights = hl();
+        m_renderRuns =
+            gridModel && highlights ? buildGridRuns(*gridModel, *highlights, m_gridId) : GridRuns{};
         m_preparedRevision = m_renderRevision;
     }
     return m_renderRuns;
@@ -288,8 +301,9 @@ QSGNode *GridItem::updateBackgroundNode(QSGNode *oldNode, BackgroundLayer layer)
     QElapsedTimer timer;
     static const bool profile = qEnvironmentVariableIntValue("DOT_PROFILE_PAINT") != 0;
     if(profile) timer.start();
+
     QSGNode *root = oldNode;
-    HighlightTable *h = hl();
+    HighlightTable *highlights = hl();
 
     if(layer == BackgroundLayer::Default) {
         if(!root) {
@@ -297,7 +311,8 @@ QSGNode *GridItem::updateBackgroundNode(QSGNode *oldNode, BackgroundLayer layer)
             root = new QSGNode;
         }
         m_defaultBgPool.beginFrame(root, window());
-        m_defaultBgPool.add(boundingRect(), h ? h->defaultBg() : QColor(Qt::black));
+        m_defaultBgPool.add(boundingRect(),
+                            highlights ? highlights->defaultBg() : QColor(Qt::black));
         m_defaultBgPool.endFrame();
     } else {
         if(!root) {
@@ -310,17 +325,19 @@ QSGNode *GridItem::updateBackgroundNode(QSGNode *oldNode, BackgroundLayer layer)
             root->appendChildNode(m_backgroundDecorationRoot);
         }
         m_bgPool.beginFrame(m_bgRoot, window());
-        if(grid() && h) {
+        if(grid() && highlights) {
             const GridRuns &runs = preparedRuns();
-            const QColor defaultBg = h->defaultBg();
+            const QColor defaultBg = highlights->defaultBg();
+
             for(const PillSpan &span: runs.pills) {
                 if(!span.backBg.isValid() || span.backBg == defaultBg) continue;
-                const QColor pillBg = h->resolved(span.hlId).bg;
+                const QColor pillBg = highlights->resolved(span.hlId).bg;
                 if(!pillBg.isValid() || pillBg == defaultBg) continue;
                 m_bgPool.add(QRectF(span.c0 * m_cellWidth, span.row * m_cellHeight,
                                     (span.c1 - span.c0) * m_cellWidth, m_cellHeight),
                              span.backBg);
             }
+
             for(const CellRun &run: runs.runs) {
                 if(run.fillBg) {
                     m_bgPool.add(QRectF(run.c0 * m_cellWidth, run.row * m_cellHeight,
@@ -328,8 +345,8 @@ QSGNode *GridItem::updateBackgroundNode(QSGNode *oldNode, BackgroundLayer layer)
                                  run.bg);
                 }
             }
-            updateDecorations(runs, h, m_backgroundDecorationRoot, m_backgroundDecorationNode,
-                              true);
+            updateDecorations(runs, highlights, m_backgroundDecorationRoot,
+                              m_backgroundDecorationNode, true);
         } else if(m_backgroundDecorationNode) {
             m_backgroundDecorationRoot->removeChildNode(m_backgroundDecorationNode);
             delete m_backgroundDecorationNode;
@@ -352,25 +369,25 @@ void GridItem::updateDecorations(const GridRuns &runs, HighlightTable *h, QSGNod
     // Union bounding box of everything this layer draws. Both features are rare
     // (pills need g:dot_rounded_highlights, undercurl needs diagnostics), so
     // the common frame finds nothing and skips the texture entirely.
-    QRectF bbox;
+    QRectF bounds;
     if(backgrounds) {
-        for(const PillSpan &s: spans) {
-            const QColor pillBg = h->resolved(s.hlId).bg;
+        for(const PillSpan &span: spans) {
+            const QColor pillBg = h->resolved(span.hlId).bg;
             if(!pillBg.isValid() || pillBg == defaultBg) continue;
-            bbox = bbox.united(QRectF(s.c0 * m_cellWidth, s.row * m_cellHeight,
-                                      (s.c1 - s.c0) * m_cellWidth, m_cellHeight));
+            bounds = bounds.united(QRectF(span.c0 * m_cellWidth, span.row * m_cellHeight,
+                                          (span.c1 - span.c0) * m_cellWidth, m_cellHeight));
         }
     } else {
         for(const CellRun &run: runs.runs) {
             if(!run.undercurl) continue;
-            bbox = bbox.united(QRectF(run.c0 * m_cellWidth,
-                                      (run.row * m_cellHeight) + m_cellHeight - 4.0,
-                                      (run.c1 - run.c0) * m_cellWidth, 4.0));
+            bounds = bounds.united(QRectF(run.c0 * m_cellWidth,
+                                          (run.row * m_cellHeight) + m_cellHeight - 4.0,
+                                          (run.c1 - run.c0) * m_cellWidth, 4.0));
         }
     }
 
-    bbox = bbox.intersected(boundingRect());
-    if(bbox.isEmpty()) {
+    bounds = bounds.intersected(boundingRect());
+    if(bounds.isEmpty()) {
         if(textureNode) {
             root->removeChildNode(textureNode);
             delete textureNode;
@@ -380,16 +397,16 @@ void GridItem::updateDecorations(const GridRuns &runs, HighlightTable *h, QSGNod
     }
 
     const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
-    QImage img(QSize(qCeil(bbox.width() * dpr), qCeil(bbox.height() * dpr)),
-               QImage::Format_ARGB32_Premultiplied);
-    img.setDevicePixelRatio(dpr);
-    img.fill(Qt::transparent);
+    QImage image(QSize(qCeil(bounds.width() * dpr), qCeil(bounds.height() * dpr)),
+                 QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(dpr);
+    image.fill(Qt::transparent);
 
     {
-        QPainter p(&img);
-        p.translate(-bbox.topLeft());
-        p.setRenderHint(QPainter::Antialiasing, true);
-        p.setPen(Qt::NoPen);
+        QPainter painter(&image);
+        painter.translate(-bounds.topLeft());
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setPen(Qt::NoPen);
 
         if(backgrounds && !spans.empty()) {
             const qreal radius = 5.0;
@@ -397,42 +414,46 @@ void GridItem::updateDecorations(const GridRuns &runs, HighlightTable *h, QSGNod
             // Group spans into connected polygons. Two spans are in the same
             // group iff they sit on consecutive rows AND their column ranges
             // overlap. Row gaps or non-overlapping pairs start a new polygon.
-            QVarLengthArray<int, 16> groupStart;
-            groupStart.push_back(0);
+            QVarLengthArray<int, 16> groupOffsets;
+            groupOffsets.push_back(0);
             for(int i = 1; i < spans.size(); ++i) {
-                const PillSpan &pa = spans[i - 1];
-                const PillSpan &pb = spans[i];
-                const bool sameGroup = pb.row == pa.row + 1 && pb.c0 < pa.c1 && pa.c0 < pb.c1 &&
-                                       h->resolved(pb.hlId).bg == h->resolved(pa.hlId).bg;
-                if(!sameGroup) groupStart.push_back(i);
+                const PillSpan &previous = spans[i - 1];
+                const PillSpan &current = spans[i];
+                const bool sameGroup =
+                    current.row == previous.row + 1 && current.c0 < previous.c1 &&
+                    previous.c0 < current.c1 &&
+                    h->resolved(current.hlId).bg == h->resolved(previous.hlId).bg;
+                if(!sameGroup) groupOffsets.push_back(i);
             }
-            groupStart.push_back(static_cast<int>(spans.size()));
+            groupOffsets.push_back(static_cast<int>(spans.size()));
 
-            for(int gi = 0; gi + 1 < groupStart.size(); ++gi) {
-                const int gs = groupStart[gi];
-                const int ge = groupStart[gi + 1];
-                const HlAttr a = h->resolved(spans[gs].hlId);
-                if(!a.bg.isValid() || a.bg == defaultBg) continue;
+            for(int group = 0; group + 1 < groupOffsets.size(); ++group) {
+                const int firstSpan = groupOffsets[group];
+                const int pastLastSpan = groupOffsets[group + 1];
+                const HlAttr attributes = h->resolved(spans[firstSpan].hlId);
+                if(!attributes.bg.isValid() || attributes.bg == defaultBg) continue;
 
                 // Build the closed outline as a list of 90-degree corners in
                 // clockwise order. Top edge -> right side descending (with a
                 // horizontal step at every c1 mismatch) -> bottom edge -> left
                 // side ascending (with a step at every c0 mismatch).
                 QVarLengthArray<QPointF, 64> verts;
-                verts.push_back({ spans[gs].c0 * m_cellWidth, spans[gs].row * m_cellHeight });
-                verts.push_back({ spans[gs].c1 * m_cellWidth, spans[gs].row * m_cellHeight });
-                for(int i = gs; i < ge - 1; ++i) {
+                verts.push_back(
+                    { spans[firstSpan].c0 * m_cellWidth, spans[firstSpan].row * m_cellHeight });
+                verts.push_back(
+                    { spans[firstSpan].c1 * m_cellWidth, spans[firstSpan].row * m_cellHeight });
+                for(int i = firstSpan; i < pastLastSpan - 1; ++i) {
                     if(spans[i].c1 != spans[i + 1].c1) {
                         const qreal y = (spans[i].row + 1) * m_cellHeight;
                         verts.push_back({ spans[i].c1 * m_cellWidth, y });
                         verts.push_back({ spans[i + 1].c1 * m_cellWidth, y });
                     }
                 }
-                verts.push_back(
-                    { spans[ge - 1].c1 * m_cellWidth, (spans[ge - 1].row + 1) * m_cellHeight });
-                verts.push_back(
-                    { spans[ge - 1].c0 * m_cellWidth, (spans[ge - 1].row + 1) * m_cellHeight });
-                for(int i = ge - 1; i > gs; --i) {
+                verts.push_back({ spans[pastLastSpan - 1].c1 * m_cellWidth,
+                                  (spans[pastLastSpan - 1].row + 1) * m_cellHeight });
+                verts.push_back({ spans[pastLastSpan - 1].c0 * m_cellWidth,
+                                  (spans[pastLastSpan - 1].row + 1) * m_cellHeight });
+                for(int i = pastLastSpan - 1; i > firstSpan; --i) {
                     if(spans[i].c0 != spans[i - 1].c0) {
                         const qreal y = spans[i].row * m_cellHeight;
                         verts.push_back({ spans[i].c0 * m_cellWidth, y });
@@ -445,29 +466,32 @@ void GridItem::updateDecorations(const GridRuns &runs, HighlightTable *h, QSGNod
                 // the control point — that direction is outside-the-polygon
                 // for convex corners (smooth outer round) and inside-the-
                 // polygon for concave corners (inverse round, eating a small
-                // bite into the polygon at the indent). Cap rEff at half the
+                // bite into the polygon at the indent). Cap the radius at half the
                 // adjacent edge length so short spans don't produce arcs that
                 // overlap each other.
                 QPainterPath path;
-                const int nv = static_cast<int>(verts.size());
-                for(int i = 0; i < nv; ++i) {
-                    const QPointF &prev = verts[(i + nv - 1) % nv];
-                    const QPointF &curr = verts[i];
-                    const QPointF &next = verts[(i + 1) % nv];
-                    const QPointF dIn = curr - prev;
-                    const QPointF dOut = next - curr;
+                const int vertexCount = static_cast<int>(verts.size());
+                for(int i = 0; i < vertexCount; ++i) {
+                    const QPointF &prev = verts[(i + vertexCount - 1) % vertexCount];
+                    const QPointF &corner = verts[i];
+                    const QPointF &next = verts[(i + 1) % vertexCount];
+
+                    const QPointF dIn = corner - prev;
+                    const QPointF dOut = next - corner;
                     const qreal lenIn = qAbs(dIn.x()) + qAbs(dIn.y());
                     const qreal lenOut = qAbs(dOut.x()) + qAbs(dOut.y());
-                    const qreal rEff = std::min({ radius, lenIn / 2.0, lenOut / 2.0 });
-                    const QPointF pIn = curr - QPointF(dIn.x() / lenIn, dIn.y() / lenIn) * rEff;
+                    const qreal cornerRadius = std::min({ radius, lenIn / 2.0, lenOut / 2.0 });
+
+                    const QPointF pIn =
+                        corner - QPointF(dIn.x() / lenIn, dIn.y() / lenIn) * cornerRadius;
                     const QPointF pOut =
-                        curr + QPointF(dOut.x() / lenOut, dOut.y() / lenOut) * rEff;
+                        corner + QPointF(dOut.x() / lenOut, dOut.y() / lenOut) * cornerRadius;
                     if(i == 0) path.moveTo(pIn);
                     else path.lineTo(pIn);
-                    path.quadTo(curr, pOut);
+                    path.quadTo(corner, pOut);
                 }
                 path.closeSubpath();
-                p.fillPath(path, a.bg);
+                painter.fillPath(path, attributes.bg);
             }
         }
 
@@ -476,22 +500,24 @@ void GridItem::updateDecorations(const GridRuns &runs, HighlightTable *h, QSGNod
                 if(!run.undercurl) continue;
                 const qreal left = run.c0 * m_cellWidth;
                 const qreal right = run.c1 * m_cellWidth;
-                const qreal yy = (run.row * m_cellHeight) + m_cellHeight - 1.5;
+                const qreal baselineY = (run.row * m_cellHeight) + m_cellHeight - 1.5;
+
                 QPainterPath path;
-                path.moveTo(left, yy);
+                path.moveTo(left, baselineY);
                 for(int i = 0;; ++i) {
                     const qreal x = left + (i * 4.0);
                     if(x >= right) break;
-                    path.quadTo(x + 1.0, yy + 2.0, x + 2.0, yy);
-                    path.quadTo(x + 3.0, yy - 2.0, x + 4.0, yy);
+                    path.quadTo(x + 1.0, baselineY + 2.0, x + 2.0, baselineY);
+                    path.quadTo(x + 3.0, baselineY - 2.0, x + 4.0, baselineY);
                 }
-                p.setPen(run.sp);
-                p.strokePath(path, QPen(run.sp));
+
+                painter.setPen(run.sp);
+                painter.strokePath(path, QPen(run.sp));
             }
         }
     }
 
-    auto *tex = window()->createTextureFromImage(img, QQuickWindow::TextureHasAlphaChannel);
+    auto *texture = window()->createTextureFromImage(image, QQuickWindow::TextureHasAlphaChannel);
     // QSGNode is not polymorphic (it dispatches on type() rather than a vtable), so dynamic_cast
     // is unavailable; textureNode is one we created as a QSGSimpleTextureNode.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
@@ -502,8 +528,9 @@ void GridItem::updateDecorations(const GridRuns &runs, HighlightTable *h, QSGNod
         node->setOwnsTexture(true);
         node->setFiltering(QSGTexture::Nearest);
     }
-    node->setTexture(tex);
-    node->setRect(bbox);
+    node->setTexture(texture);
+    node->setRect(bounds);
+
     // The software renderer inspects newly attached nodes synchronously.
     if(isNew) {
         root->appendChildNode(node);
@@ -576,6 +603,7 @@ QSGNode *GridItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData * /*dat
         const qreal y = run.row * m_cellHeight;
         const QRectF runRect(run.c0 * m_cellWidth, y, (run.c1 - run.c0) * m_cellWidth,
                              m_cellHeight);
+
         auto it = fontCache.find(run.hlId);
         if(it == fontCache.end())
             it = fontCache.insert(run.hlId, buildRunFont(h->resolved(run.hlId)));
@@ -615,11 +643,11 @@ QSGNode *GridItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData * /*dat
         QFont overlayFont = m_font;
         overlayFont.setBold(true);
         const QString dump = g->dumpAscii(m_gridId);
-        int rr = 0;
+        int overlayRow = 0;
         for(const QString &line: dump.split(QLatin1Char('\n'))) {
             m_textPool.addText(INT_MIN, line, overlayFont, QColor(255, 0, 0, 200),
-                               QPointF(0, (rr * m_cellHeight) + m_baseline));
-            ++rr;
+                               QPointF(0, (overlayRow * m_cellHeight) + m_baseline));
+            ++overlayRow;
         }
     }
 
@@ -642,12 +670,14 @@ void GridItem::keyPressEvent(QKeyEvent *ev) {
         ev->ignore();
         return;
     }
+
     if(ev->modifiers().testFlag(Qt::ControlModifier) &&
        ev->modifiers().testFlag(Qt::ShiftModifier) && ev->key() == Qt::Key_G) {
         setDebugOverlay(!m_debugOverlay);
         ev->accept();
         return;
     }
+
     const QString keys = InputHandler::keyToNvim(ev);
     if(!keys.isEmpty()) {
         m_conn->input(keys);
@@ -659,11 +689,12 @@ void GridItem::keyPressEvent(QKeyEvent *ev) {
 
 void GridItem::sendMouse(QMouseEvent *ev, QEvent::Type type) {
     if(!m_conn) return;
-    const InputHandler::MouseInput m = InputHandler::mouseFor(ev, type);
-    if(!m.valid) return;
+    const InputHandler::MouseInput input = InputHandler::mouseFor(ev, type);
+    if(!input.valid) return;
+
     const int row = rowAt(ev->position().y());
     const int col = colAt(ev->position().x());
-    m_conn->inputMouse(m.button, m.action, m.modifier, m_gridId, row, col);
+    m_conn->inputMouse(input.button, input.action, input.modifier, m_gridId, row, col);
 }
 
 void GridItem::mousePressEvent(QMouseEvent *ev) {
@@ -671,10 +702,12 @@ void GridItem::mousePressEvent(QMouseEvent *ev) {
     forceActiveFocus();
     ev->accept();
 }
+
 void GridItem::mouseMoveEvent(QMouseEvent *ev) {
     sendMouse(ev, QEvent::MouseMove);
     ev->accept();
 }
+
 void GridItem::mouseReleaseEvent(QMouseEvent *ev) {
     sendMouse(ev, QEvent::MouseButtonRelease);
     ev->accept();
@@ -685,15 +718,17 @@ void GridItem::wheelEvent(QWheelEvent *ev) {
         ev->ignore();
         return;
     }
-    const auto w =
+
+    const auto input =
         InputHandler::wheelFor(ev->angleDelta().x(), ev->angleDelta().y(), ev->modifiers());
-    if(!w.valid) {
+    if(!input.valid) {
         ev->ignore();
         return;
     }
+
     const int row = rowAt(ev->position().y());
     const int col = colAt(ev->position().x());
-    m_conn->inputMouse(w.button, w.action, w.modifier, m_gridId, row, col);
+    m_conn->inputMouse(input.button, input.action, input.modifier, m_gridId, row, col);
     ev->accept();
 }
 

@@ -18,9 +18,11 @@ constexpr std::size_t kReadChunk = std::size_t{ 64 } * 1024;
 static bool looksLikeTcpAddress(const QString &addr) {
     const qsizetype colon = addr.lastIndexOf(QLatin1Char(':'));
     if(colon <= 0 || colon == addr.size() - 1) return false;
+
     bool ok = false;
     addr.mid(colon + 1).toUShort(&ok);
     if(!ok) return false;
+
     const QStringView host = QStringView(addr).left(colon);
     return !host.contains(QLatin1Char('/')) && !host.contains(QLatin1Char('\\'));
 }
@@ -102,6 +104,7 @@ void MsgpackRpc::connectToAddress(const QString &listenAddr) {
         m_tcpSocket = std::make_unique<QTcpSocket>(this);
         m_io = m_tcpSocket.get();
         QTcpSocket *sock = m_tcpSocket.get();
+
         connect(sock, &QIODevice::readyRead, this, [this, gen, sock] {
             if(gen == m_generation) feed(sock->readAll());
         });
@@ -115,12 +118,14 @@ void MsgpackRpc::connectToAddress(const QString &listenAddr) {
                 [this, gen, sock](QAbstractSocket::SocketError) {
             if(gen == m_generation) emit transportError(sock->errorString());
         });
+
         const qsizetype colon = listenAddr.lastIndexOf(QLatin1Char(':'));
         sock->connectToHost(listenAddr.left(colon), listenAddr.mid(colon + 1).toUShort());
     } else {
         m_localSocket = std::make_unique<QLocalSocket>(this);
         m_io = m_localSocket.get();
         QLocalSocket *sock = m_localSocket.get();
+
         connect(sock, &QIODevice::readyRead, this, [this, gen, sock] {
             if(gen == m_generation) feed(sock->readAll());
         });
@@ -134,6 +139,7 @@ void MsgpackRpc::connectToAddress(const QString &listenAddr) {
                 [this, gen, sock](QLocalSocket::LocalSocketError) {
             if(gen == m_generation) emit transportError(sock->errorString());
         });
+
         sock->connectToServer(canonicalizePipeAddress(listenAddr));
     }
 }
@@ -145,6 +151,7 @@ void MsgpackRpc::retireCurrentTransport() {
     ++m_generation;
     m_incoming.clear();
     m_io = nullptr;
+
     if(m_process) {
         m_process->disconnect(this);
         m_process.release()->deleteLater();
@@ -183,30 +190,32 @@ void MsgpackRpc::request(const QString &method, const PackFn &packArgs, const Rp
         if(cb) cb(std::unexpected(RpcError{ -1, QStringLiteral("nvim not running") }));
         return;
     }
-    const uint32_t msgid = m_nextMsgId++;
-    if(cb) m_pending.insert(msgid, cb);
 
-    msgpack::sbuffer buf;
-    msgpack::packer<msgpack::sbuffer> pk(&buf);
-    pk.pack_array(4);
-    pk.pack(kMsgTypeRequest);
-    pk.pack(msgid);
-    pk.pack(method.toStdString());
-    if(packArgs) packArgs(pk);
-    else pk.pack_array(0);
-    writeMessage(buf);
+    const uint32_t messageId = m_nextMsgId++;
+    if(cb) m_pending.insert(messageId, cb);
+
+    msgpack::sbuffer buffer;
+    msgpack::packer<msgpack::sbuffer> packer(&buffer);
+    packer.pack_array(4);
+    packer.pack(kMsgTypeRequest);
+    packer.pack(messageId);
+    packer.pack(method.toStdString());
+    if(packArgs) packArgs(packer);
+    else packer.pack_array(0);
+    writeMessage(buffer);
 }
 
 void MsgpackRpc::notify(const QString &method, const PackFn &packArgs) {
     if(!isRunning()) return;
-    msgpack::sbuffer buf;
-    msgpack::packer<msgpack::sbuffer> pk(&buf);
-    pk.pack_array(3);
-    pk.pack(kMsgTypeNotification);
-    pk.pack(method.toStdString());
-    if(packArgs) packArgs(pk);
-    else pk.pack_array(0);
-    writeMessage(buf);
+
+    msgpack::sbuffer buffer;
+    msgpack::packer<msgpack::sbuffer> packer(&buffer);
+    packer.pack_array(3);
+    packer.pack(kMsgTypeNotification);
+    packer.pack(method.toStdString());
+    if(packArgs) packArgs(packer);
+    else packer.pack_array(0);
+    writeMessage(buffer);
 }
 
 bool MsgpackRpc::reply(const RpcReplyToken &token, const PackFn &packResult) {
@@ -294,32 +303,35 @@ void MsgpackRpc::dispatchUnpacked(ObjectHandlePtr handle) {
         emit error(QStringLiteral("malformed msgpack message"));
         return;
     }
-    const auto &arr = root.via.array;
-    if(arr.ptr[0].type != msgpack::type::POSITIVE_INTEGER ||
-       arr.ptr[0].via.u64 > kMsgTypeNotification) {
+
+    const auto &fields = root.via.array;
+    if(fields.ptr[0].type != msgpack::type::POSITIVE_INTEGER ||
+       fields.ptr[0].via.u64 > kMsgTypeNotification) {
         emit error(QStringLiteral("invalid msgpack message type"));
         return;
     }
-    const int type = static_cast<int>(arr.ptr[0].via.u64);
+    const int type = static_cast<int>(fields.ptr[0].via.u64);
 
     if(type == kMsgTypeRequest) {
-        if(arr.size != 4 || arr.ptr[1].type != msgpack::type::POSITIVE_INTEGER ||
-           arr.ptr[1].via.u64 > std::numeric_limits<quint32>::max() ||
-           arr.ptr[2].type != msgpack::type::STR || arr.ptr[3].type != msgpack::type::ARRAY) {
+        if(fields.size != 4 || fields.ptr[1].type != msgpack::type::POSITIVE_INTEGER ||
+           fields.ptr[1].via.u64 > std::numeric_limits<quint32>::max() ||
+           fields.ptr[2].type != msgpack::type::STR || fields.ptr[3].type != msgpack::type::ARRAY) {
             emit error(QStringLiteral("malformed msgpack request"));
             return;
         }
+
         const RpcReplyToken token{
             m_generation,
-            static_cast<quint32>(arr.ptr[1].via.u64),
+            static_cast<quint32>(fields.ptr[1].via.u64),
             m_nextReplySerial++,
         };
         const RpcRequest request{
             std::move(handle),
-            QString::fromUtf8(arr.ptr[2].via.str.ptr, arr.ptr[2].via.str.size),
+            QString::fromUtf8(fields.ptr[2].via.str.ptr, fields.ptr[2].via.str.size),
             token,
         };
         m_incoming.append(PendingReply{ {}, token });
+
         if(isSignalConnected(QMetaMethod::fromSignal(&MsgpackRpc::requestReceived))) {
             emit requestReceived(request);
         } else {
@@ -330,33 +342,36 @@ void MsgpackRpc::dispatchUnpacked(ObjectHandlePtr handle) {
         return;
     }
 
-    if(type == kMsgTypeResponse && arr.size == 4) {
-        const uint32_t msgid = arr.ptr[1].as<uint32_t>();
-        const auto it = m_pending.find(msgid);
+    if(type == kMsgTypeResponse && fields.size == 4) {
+        const uint32_t messageId = fields.ptr[1].as<uint32_t>();
+        const auto it = m_pending.find(messageId);
         if(it == m_pending.end()) return;
-        const RpcCallback cb = it.value();
+
+        const RpcCallback callback = it.value();
         m_pending.erase(it);
 
-        const msgpack::object &err = arr.ptr[2];
-        if(!err.is_nil()) {
-            RpcError e;
-            if(err.type == msgpack::type::ARRAY && err.via.array.size >= 2) {
-                e.code = err.via.array.ptr[0].as<int64_t>();
-                e.message = QString::fromStdString(err.via.array.ptr[1].as<std::string>());
+        const msgpack::object &errorValue = fields.ptr[2];
+        if(!errorValue.is_nil()) {
+            RpcError failure;
+            if(errorValue.type == msgpack::type::ARRAY && errorValue.via.array.size >= 2) {
+                failure.code = errorValue.via.array.ptr[0].as<int64_t>();
+                failure.message =
+                    QString::fromStdString(errorValue.via.array.ptr[1].as<std::string>());
             } else {
-                e.message = QStringLiteral("rpc error");
+                failure.message = QStringLiteral("rpc error");
             }
-            if(cb) cb(std::unexpected(std::move(e)));
+            if(callback) callback(std::unexpected(std::move(failure)));
             return;
         }
+
         // Receiver consumes the result; whole message handle shares the same zone,
-        // so passing it keeps arr.ptr[3] alive.
-        if(cb) cb(handle);
+        // so passing it keeps fields.ptr[3] alive.
+        if(callback) callback(handle);
         return;
     }
 
-    if(type == kMsgTypeNotification && arr.size == 3) {
-        QString method = QString::fromStdString(arr.ptr[1].as<std::string>());
+    if(type == kMsgTypeNotification && fields.size == 3) {
+        QString method = QString::fromStdString(fields.ptr[1].as<std::string>());
         // The handle keeps the msgpack arena alive; Notification::params()
         // extracts the params object lazily on demand.
         emit notification(Notification{ std::move(method), std::move(handle) });

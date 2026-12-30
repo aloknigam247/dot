@@ -413,6 +413,7 @@ void NvimConnector::onRequest(const dot::RpcRequest &request) {
         fail(QStringLiteral("The native image API is unavailable"));
         return;
     }
+
     const msgpack::object &params = request.params();
     if(params.type != msgpack::type::ARRAY || params.via.array.size == 0 ||
        params.via.array.ptr[0].type != msgpack::type::STR) {
@@ -421,6 +422,7 @@ void NvimConnector::onRequest(const dot::RpcRequest &request) {
     }
     const auto &args = params.via.array;
     const QString action = QString::fromUtf8(args.ptr[0].via.str.ptr, args.ptr[0].via.str.size);
+
     if(action == QStringLiteral("delete_all")) {
         if(args.size != 1) {
             fail(QStringLiteral("delete_all takes no image arguments"));
@@ -430,6 +432,7 @@ void NvimConnector::onRequest(const dot::RpcRequest &request) {
         if(guard) m_rpc->reply(request.token, [removed](auto &pk) { pk.pack(removed); });
         return;
     }
+
     if(action == QStringLiteral("set")) {
         if(args.size != 3) {
             fail(QStringLiteral("set requires image data or ID and an options table"));
@@ -440,6 +443,7 @@ void NvimConnector::onRequest(const dot::RpcRequest &request) {
             fail(options.error());
             return;
         }
+
         const msgpack::object &value = args.ptr[1];
         if(value.type == msgpack::type::STR || value.type == msgpack::type::BIN) {
             const char *data =
@@ -451,6 +455,7 @@ void NvimConnector::onRequest(const dot::RpcRequest &request) {
                          .arg(ImageModel::kMaxEncodedBytes));
                 return;
             }
+
             const RpcReplyToken token = request.token;
             m_images->create(QByteArray(data, size), *options, [guard, token](auto result) {
                 if(!guard) return;
@@ -462,6 +467,7 @@ void NvimConnector::onRequest(const dot::RpcRequest &request) {
             });
             return;
         }
+
         const auto id =
             imageInteger(value, 1, std::numeric_limits<quint32>::max(), QStringLiteral("Image ID"));
         if(!id) {
@@ -474,6 +480,7 @@ void NvimConnector::onRequest(const dot::RpcRequest &request) {
         else m_rpc->reply(request.token, [id = *updated](auto &pk) { pk.pack(id); });
         return;
     }
+
     if(action == QStringLiteral("get") || action == QStringLiteral("delete")) {
         if(args.size != 2) {
             fail(QStringLiteral("%1 requires exactly one image ID").arg(action));
@@ -485,6 +492,7 @@ void NvimConnector::onRequest(const dot::RpcRequest &request) {
             fail(id.error());
             return;
         }
+
         if(action == QStringLiteral("get")) {
             const auto options = m_images->get(static_cast<quint32>(*id));
             if(options) {
@@ -520,14 +528,16 @@ static void parseGuifontImpl(const QString &guifont, QString &family, qreal &siz
     if(guifont.isEmpty()) return;
     const auto parts = guifont.split(QLatin1Char(':'));
     if(parts.isEmpty()) return;
+
     family = parts.first();
     family.replace(QLatin1Char('_'), QLatin1Char(' '));
+
     for(int i = 1; i < parts.size(); ++i) {
-        const QString &p = parts.at(i);
-        if(p.startsWith(QLatin1Char('h')) && p.size() > 1) {
+        const QString &option = parts.at(i);
+        if(option.startsWith(QLatin1Char('h')) && option.size() > 1) {
             bool ok = false;
-            const qreal v = p.mid(1).toDouble(&ok);
-            if(ok) size = v;
+            const qreal pointSize = option.mid(1).toDouble(&ok);
+            if(ok) size = pointSize;
         }
     }
 }
@@ -549,57 +559,63 @@ qreal NvimConnector::guifontSize() const {
 bool NvimConnector::attachUi(int cols, int rows) {
     if(!m_startAttempted || !m_startupError.isEmpty() || !m_rpc->isRunning()) return false;
     if(m_attachPending) return true;
+
     m_attachPending = true;
     m_currentCols = cols;
     m_currentRows = rows;
     m_sentUiSizes.emplace_back(cols, rows);
     if(m_sentUiSizes.size() > kMaxSentUiSizes) m_sentUiSizes.pop_front();
+
     m_rpc->request(QStringLiteral("nvim_ui_attach"),
                    [cols, rows](msgpack::packer<msgpack::sbuffer> &pk) {
         packAttachOptions(pk, cols, rows);
-    }, [this](RpcResult res) {
+    }, [this](RpcResult result) {
         m_attachPending = false;
-        if(res) {
+        if(result) {
             m_attached = true;
             emit attachedChanged();
-            // Ensure nvim emits set_title and that the format shows just
-            // the file name (+ modified marker) unless the user has
-            // configured their own 'titlestring'. We probe the option
-            // first and only install our default when it's empty.
-            m_rpc->request(QStringLiteral("nvim_get_option_value"),
-                           [](msgpack::packer<msgpack::sbuffer> &pk) {
-                pk.pack_array(2);
-                pk.pack(std::string("titlestring"));
-                pk.pack_map(0);
-            }, [this](RpcResult getRes) {
-                bool empty = true;
-                if(getRes) {
-                    const msgpack::object &o = (*getRes)->get();
-                    if(o.type == msgpack::type::STR && o.via.str.size > 0) { empty = false; }
-                }
-                if(empty) {
-                    m_rpc->notify(QStringLiteral("nvim_set_option_value"),
-                                  [](msgpack::packer<msgpack::sbuffer> &pk) {
-                        pk.pack_array(3);
-                        pk.pack(std::string("titlestring"));
-                        pk.pack(std::string("%t%( %M%)"));
-                        pk.pack_map(0);
-                    });
-                }
-                m_rpc->notify(QStringLiteral("nvim_set_option_value"),
-                              [](msgpack::packer<msgpack::sbuffer> &pk) {
-                    pk.pack_array(3);
-                    pk.pack(std::string("title"));
-                    pk.pack(true);
-                    pk.pack_map(0);
-                });
-            });
+            configureWindowTitle();
             emit attachComplete();
         } else {
-            qWarning() << "nvim_ui_attach failed:" << res.error().message;
+            qWarning() << "nvim_ui_attach failed:" << result.error().message;
         }
     });
     return true;
+}
+
+void NvimConnector::configureWindowTitle() {
+    // Probe 'titlestring' before enabling set_title. The default shows the file name
+    // and a modified marker.
+    m_rpc->request(QStringLiteral("nvim_get_option_value"),
+                   [](msgpack::packer<msgpack::sbuffer> &packer) {
+        packer.pack_array(2);
+        packer.pack(std::string("titlestring"));
+        packer.pack_map(0);
+    }, [this](RpcResult titleResponse) {
+        bool useDefault = true;
+        if(titleResponse) {
+            const msgpack::object &reply = (*titleResponse)->get();
+            if(reply.type == msgpack::type::STR && reply.via.str.size > 0) { useDefault = false; }
+        }
+
+        if(useDefault) {
+            m_rpc->notify(QStringLiteral("nvim_set_option_value"),
+                          [](msgpack::packer<msgpack::sbuffer> &packer) {
+                packer.pack_array(3);
+                packer.pack(std::string("titlestring"));
+                packer.pack(std::string("%t%( %M%)"));
+                packer.pack_map(0);
+            });
+        }
+
+        m_rpc->notify(QStringLiteral("nvim_set_option_value"),
+                      [](msgpack::packer<msgpack::sbuffer> &packer) {
+            packer.pack_array(3);
+            packer.pack(std::string("title"));
+            packer.pack(true);
+            packer.pack_map(0);
+        });
+    });
 }
 
 static QVariant msgpackToVariant(const msgpack::object &o) {
@@ -677,6 +693,7 @@ return values
             cb(std::unexpected(result.error()));
             return;
         }
+
         const auto invalid = [&cb] {
             cb(std::unexpected(
                 RpcError{ -1, QStringLiteral("Invalid g-global snapshot response") }));
@@ -691,6 +708,7 @@ return values
             invalid();
             return;
         }
+
         QHash<QString, QVariant> snapshot;
         snapshot.reserve(names.size());
         for(uint32_t i = 0; i < values.via.array.size; ++i) {
@@ -707,6 +725,7 @@ return values
             }
             if(present) snapshot.insert(names[i], msgpackToVariant(entry.via.array.ptr[1]));
         }
+
         cb(std::move(snapshot));
     });
 }
@@ -735,10 +754,12 @@ void NvimConnector::inputMouse(const QString &button, const QString &action,
 
 void NvimConnector::tryResize(int cols, int rows) {
     if(!m_startAttempted || !m_startupError.isEmpty()) return;
+
     m_currentCols = cols;
     m_currentRows = rows;
     m_sentUiSizes.emplace_back(cols, rows);
     if(m_sentUiSizes.size() > kMaxSentUiSizes) m_sentUiSizes.pop_front();
+
     // Sync the coalescer so any stale pending request doesn't fire after
     // this direct resize and overwrite it with old dimensions.
     m_resizeCoalescer->syncAfterDirectResize(cols, rows);
@@ -776,9 +797,10 @@ void NvimConnector::loadStdinIntoBuffer(const QByteArray &bytes) {
     // a separator, so drop the synthetic empty last element split() produces.
     QList<QByteArray> lines = bytes.split('\n');
     if(!lines.isEmpty() && lines.last().isEmpty()) lines.removeLast();
-    for(QByteArray &l: lines) {
-        if(!l.isEmpty() && l.back() == '\r') l.chop(1);
+    for(QByteArray &line: lines) {
+        if(!line.isEmpty() && line.back() == '\r') line.chop(1);
     }
+
     m_rpc->request(QStringLiteral("nvim_buf_set_lines"),
                    [&lines](msgpack::packer<msgpack::sbuffer> &pk) {
         pk.pack_array(5);
@@ -787,11 +809,12 @@ void NvimConnector::loadStdinIntoBuffer(const QByteArray &bytes) {
         pk.pack(static_cast<int64_t>(-1)); // end
         pk.pack(false);                    // strict_indexing
         pk.pack_array(static_cast<uint32_t>(lines.size()));
-        for(const QByteArray &l: lines) {
-            pk.pack_str(static_cast<uint32_t>(l.size()));
-            pk.pack_str_body(l.constData(), static_cast<uint32_t>(l.size()));
+        for(const QByteArray &line: lines) {
+            pk.pack_str(static_cast<uint32_t>(line.size()));
+            pk.pack_str_body(line.constData(), static_cast<uint32_t>(line.size()));
         }
     }, nullptr);
+
     // Clear modified so :q doesn't complain — buffer reflects "real" input.
     m_rpc->notify(QStringLiteral("nvim_command"), [](msgpack::packer<msgpack::sbuffer> &pk) {
         pk.pack_array(1);
@@ -1012,15 +1035,17 @@ void NvimConnector::resetUiState() {
 
 void NvimConnector::handleRedraw(const msgpack::object &events) {
     if(events.type != msgpack::type::ARRAY) return;
-    const auto &arr = events.via.array;
-    for(uint32_t i = 0; i < arr.size; ++i) {
-        const msgpack::object &evt = arr.ptr[i];
-        if(evt.type != msgpack::type::ARRAY || evt.via.array.size < 1) continue;
-        const msgpack::object &nameObj = evt.via.array.ptr[0];
-        if(nameObj.type != msgpack::type::STR) continue;
-        const std::string name(nameObj.via.str.ptr, nameObj.via.str.size);
-        for(uint32_t j = 1; j < evt.via.array.size; ++j) {
-            dispatchEvent(name, evt.via.array.ptr[j]);
+
+    const auto &batches = events.via.array;
+    for(uint32_t i = 0; i < batches.size; ++i) {
+        const msgpack::object &batch = batches.ptr[i];
+        if(batch.type != msgpack::type::ARRAY || batch.via.array.size < 1) continue;
+        const msgpack::object &eventName = batch.via.array.ptr[0];
+        if(eventName.type != msgpack::type::STR) continue;
+
+        const std::string name(eventName.via.str.ptr, eventName.via.str.size);
+        for(uint32_t j = 1; j < batch.via.array.size; ++j) {
+            dispatchEvent(name, batch.via.array.ptr[j]);
         }
     }
 }
@@ -1036,26 +1061,28 @@ void NvimConnector::dispatchEvent(const std::string &name, const msgpack::object
     if(name == "grid_resize") {
         // [grid, width, height]
         if(a.size >= 3) {
-            const int g = static_cast<int>(asInt(a.ptr[0]));
-            const int w = static_cast<int>(asInt(a.ptr[1]));
-            const int h = static_cast<int>(asInt(a.ptr[2]));
-            m_grid->resize(g, w, h);
-            if(g == 1) {
-                m_images->queueResize(QSize(w, h));
+            const int gridId = static_cast<int>(asInt(a.ptr[0]));
+            const int columns = static_cast<int>(asInt(a.ptr[1]));
+            const int rows = static_cast<int>(asInt(a.ptr[2]));
+            m_grid->resize(gridId, columns, rows);
+
+            if(gridId == 1) {
+                m_images->queueResize(QSize(columns, rows));
+
                 // grid 1 is the global grid (ext_multigrid off). Look for this
                 // size in the FIFO of sizes WE requested; nvim acks in order, so
                 // erase the match and everything older. A size we never sent is
                 // nvim-originated (e.g. :set columns/lines) — drive the window to
                 // match, and syncAfterDirectResize so the window's geometryChange
                 // ack doesn't bounce a redundant nvim_ui_try_resize back.
-                const auto it = std::ranges::find(m_sentUiSizes, std::make_pair(w, h));
+                const auto it = std::ranges::find(m_sentUiSizes, std::make_pair(columns, rows));
                 if(it != m_sentUiSizes.end()) {
                     m_sentUiSizes.erase(m_sentUiSizes.begin(), std::next(it));
                 } else {
-                    m_currentCols = w;
-                    m_currentRows = h;
-                    m_resizeCoalescer->syncAfterDirectResize(w, h);
-                    emit nvimRequestedResize(w, h);
+                    m_currentCols = columns;
+                    m_currentRows = rows;
+                    m_resizeCoalescer->syncAfterDirectResize(columns, rows);
+                    emit nvimRequestedResize(columns, rows);
                 }
             }
         }
@@ -1097,6 +1124,7 @@ void NvimConnector::dispatchEvent(const std::string &name, const msgpack::object
         }
         return;
     }
+
     if(name == "default_colors_set") {
         if(a.size < 5) {
             qWarning("Invalid default_colors_set: expected five color channels");
@@ -1141,6 +1169,7 @@ void NvimConnector::dispatchEvent(const std::string &name, const msgpack::object
         m_hl->setHighlightGroup(asQString(a.ptr[0]), *id);
         return;
     }
+
     if(name == "mode_info_set") {
         if(a.size >= 2) m_mode->setModes(a.ptr[1], asBool(a.ptr[0]));
         return;
@@ -1152,7 +1181,7 @@ void NvimConnector::dispatchEvent(const std::string &name, const msgpack::object
     }
     if(name == "option_set") {
         if(a.size >= 2) {
-            const QString opt = asQString(a.ptr[0]);
+            const QString optionName = asQString(a.ptr[0]);
             const msgpack::object &v = a.ptr[1];
             QVariant qv;
             switch(v.type) {
@@ -1171,10 +1200,11 @@ void NvimConnector::dispatchEvent(const std::string &name, const msgpack::object
                 default:
                     break;
             }
-            onOptionSet(opt, qv);
+            onOptionSet(optionName, qv);
         }
         return;
     }
+
     if(name == "set_title") {
         if(a.size >= 1) {
             m_title = asQString(a.ptr[0]);
@@ -1194,6 +1224,7 @@ void NvimConnector::dispatchEvent(const std::string &name, const msgpack::object
         requestColorSnapshot();
         return;
     }
+
     if(name == "restart") {
         // [listen_addr] — nvim spawned a new server and is about to quit the old
         // channel. Record the address; the reconnect fires on the old-channel EOF
@@ -1237,6 +1268,7 @@ void NvimConnector::dispatchCmdlineEvent(const std::string &name, const msgpack:
             qWarning("Invalid cmdline_block_show: expected an array of chunk lines");
             return;
         }
+
         const auto &lines = a.ptr[0].via.array;
         QList<CmdlineLine> block;
         block.reserve(lines.size);
@@ -1248,6 +1280,7 @@ void NvimConnector::dispatchCmdlineEvent(const std::string &name, const msgpack:
             }
             block.append(std::move(*line));
         }
+
         for(const CmdlineLine &line: block)
             warnUndefinedAttributes("cmdline_block_show", line, *m_hl);
         m_cmdline->showBlock(block);
@@ -1280,6 +1313,7 @@ void NvimConnector::dispatchCmdlineEvent(const std::string &name, const msgpack:
                      "and hl_id");
             return;
         }
+
         const msgpack::object &prompt = a.ptr[3];
         const auto content = cmdlineLine(a.ptr[0]);
         const auto highlightId = eventInteger(a.ptr[6]);
@@ -1294,6 +1328,7 @@ void NvimConnector::dispatchCmdlineEvent(const std::string &name, const msgpack:
                      "and hl_id");
             return;
         }
+
         warnUndefinedAttributes("cmdline_show", *content, *m_hl);
         const CmdlineSession session{
             *content, asQString(a.ptr[2]), *highlightId, *indent, *position, asQString(prompt),
@@ -1302,6 +1337,7 @@ void NvimConnector::dispatchCmdlineEvent(const std::string &name, const msgpack:
             qWarning().noquote() << "Invalid cmdline_show:" << shown.error();
             return;
         }
+
         // Highlight group changes send no redraw event, so every prompted show refreshes the style.
         if(!session.prompt.isEmpty() && session.highlightId > 0)
             requestPromptStyle(session.highlightId);
@@ -1336,6 +1372,7 @@ void NvimConnector::dispatchTablineEvent(const msgpack::object_array &a) {
         qWarning("Invalid tabline_update: tabs must be an array");
         return;
     }
+
     const auto &tabs = a.ptr[1].via.array;
     TablineUpdate update{ *current, {} };
     update.tabs.reserve(tabs.size);
@@ -1347,6 +1384,7 @@ void NvimConnector::dispatchTablineEvent(const msgpack::object_array &a) {
             qWarning("Invalid tabline_update: tab entry must be a map");
             return;
         }
+
         for(uint32_t j = 0; j < tab.via.map.size; ++j) {
             const msgpack::object_kv &field = tab.via.map.ptr[j];
             if(field.key.type != msgpack::type::STR) continue;
@@ -1354,6 +1392,7 @@ void NvimConnector::dispatchTablineEvent(const msgpack::object_array &a) {
             if(key == "tab") handle = tabpageHandle(field.val);
             else if(key == "name") name = &field.val;
         }
+
         if(!handle) {
             qWarning("Invalid tabline_update: tab entry needs a tabpage handle");
             return;
@@ -1368,6 +1407,7 @@ void NvimConnector::dispatchTablineEvent(const msgpack::object_array &a) {
         }
         update.tabs.append({ std::move(*handle), asQString(*name) });
     }
+
     if(const auto applied = m_tabpages->apply(update); !applied)
         qWarning().noquote() << "Invalid tabline_update:" << applied.error();
 }

@@ -13,10 +13,10 @@
 namespace dot::test {
 
 inline QByteArray packFrame(const PackFn &fn) {
-    msgpack::sbuffer buf;
-    msgpack::packer<msgpack::sbuffer> pk(&buf);
-    fn(pk);
-    return QByteArray(buf.data(), static_cast<qsizetype>(buf.size()));
+    msgpack::sbuffer buffer;
+    msgpack::packer<msgpack::sbuffer> packer(&buffer);
+    fn(packer);
+    return QByteArray(buffer.data(), static_cast<qsizetype>(buffer.size()));
 }
 
 inline QByteArray packRequest(quint32 id, const QString &method, const PackFn &packArgs = {}) {
@@ -33,9 +33,11 @@ inline QByteArray packRequest(quint32 id, const QString &method, const PackFn &p
 inline QTcpSocket *connectPeer(MsgpackRpc &rpc, QTcpServer &server) {
     QElapsedTimer timer;
     if(!server.isListening() && !server.listen(QHostAddress::LocalHost, 0)) return nullptr;
+
     rpc.connectToAddress(QStringLiteral("127.0.0.1:%1").arg(server.serverPort()));
     if(!server.hasPendingConnections() && !server.waitForNewConnection(3000)) return nullptr;
     QTcpSocket *peer = server.nextPendingConnection();
+
     timer.start();
     while(!rpc.isRunning() && timer.elapsed() < 3000) {
         QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
@@ -48,6 +50,7 @@ inline std::vector<msgpack::object_handle> readFrames(QTcpSocket *peer, std::siz
     std::vector<msgpack::object_handle> frames;
     QElapsedTimer timer;
     frames.reserve(count);
+
     timer.start();
     while(frames.size() < count && timer.elapsed() < 3000) {
         msgpack::object_handle frame;
@@ -59,6 +62,7 @@ inline std::vector<msgpack::object_handle> readFrames(QTcpSocket *peer, std::siz
             decoder.buffer_consumed(static_cast<std::size_t>(bytes.size()));
             while(decoder.next(frame)) frames.push_back(std::move(frame));
         }
+
         if(frames.size() < count) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
     }
     return frames;

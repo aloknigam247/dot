@@ -33,6 +33,7 @@ impl SdkSession {
             .with_permissions(|permissions| permissions.deny_all_permissions())
             .with_working_directory(cwd);
         let prepared = client.prepare_session(options).map_err(|error| error.to_string())?;
+
         // Subscribing before creation buffers the events the CLI emits while it creates the session.
         let events = prepared.subscribe();
         match timeout(limit, prepared.start()).await {
@@ -115,10 +116,12 @@ impl ActiveTurn {
         if matches!(self.state, TurnState::Ended { .. }) {
             return;
         }
+
         let Some(sdk_id) = self.sdk_id.as_deref() else {
             self.pending.push(evidence);
             return;
         };
+
         match evidence {
             Evidence::Abort => self.abort_seen |= self.started,
             Evidence::AutopilotStopped { outcome, request_id } if request_id == sdk_id => {
@@ -176,6 +179,7 @@ impl<W: AsyncWrite + Unpin> SessionController<W, SdkSession> {
     pub async fn run_session(mut self, mut requests: mpsc::Receiver<std::io::Result<Vec<u8>>>) -> std::io::Result<()> {
         let mut events_open = true;
         let mut lifecycle_open = true;
+
         loop {
             // Unbiased selection keeps a sustained event stream from starving a queued control.
             tokio::select! {
@@ -217,6 +221,7 @@ impl<W: AsyncWrite + Unpin> SessionController<W, SdkSession> {
             }
             None => {}
         }
+
         self.finish_active_turn().await?;
         Ok(false)
     }
@@ -246,6 +251,7 @@ impl<W: AsyncWrite + Unpin> SessionController<W, SdkSession> {
         } else {
             None
         };
+
         if let Some((kind, message)) = rejection {
             return self
                 .out
@@ -256,6 +262,7 @@ impl<W: AsyncWrite + Unpin> SessionController<W, SdkSession> {
                 })
                 .await;
         }
+
         self.active_turn = Some(ActiveTurn::new(request_id.clone()));
         let internal_tx = self.internal_tx.clone();
         let session = Arc::clone(&self.sdk.session);
@@ -281,6 +288,7 @@ impl<W: AsyncWrite + Unpin> SessionController<W, SdkSession> {
                 Some(_) => None,
             },
         };
+
         if let Some((kind, message)) = rejection {
             return self
                 .out
@@ -291,6 +299,7 @@ impl<W: AsyncWrite + Unpin> SessionController<W, SdkSession> {
                 })
                 .await;
         }
+
         let internal_tx = self.internal_tx.clone();
         let session = Arc::clone(&self.sdk.session);
         self.pending_cancels.push(request_id.clone());
@@ -327,12 +336,14 @@ impl<W: AsyncWrite + Unpin, S> SessionController<W, S> {
         if let Some(turn) = self.active_turn.as_mut() {
             turn.fail();
         }
+
         while self.active_turn.as_ref().is_some_and(|turn| turn.sdk_id.is_none()) || !self.pending_cancels.is_empty() {
             match timeout_at(deadline, self.internal_rx.recv()).await {
                 Ok(Some(internal)) => self.handle_internal(internal).await?,
                 Ok(None) | Err(_) => break,
             }
         }
+
         if let Some(turn) = self.active_turn.take_if(|turn| turn.sdk_id.is_none()) {
             self.out
                 .emit(&BridgeMessage::SendRejected {
@@ -342,6 +353,7 @@ impl<W: AsyncWrite + Unpin, S> SessionController<W, S> {
                 })
                 .await?;
         }
+
         for request_id in std::mem::take(&mut self.pending_cancels) {
             self.out
                 .emit(&BridgeMessage::CancelRejected {
@@ -351,6 +363,7 @@ impl<W: AsyncWrite + Unpin, S> SessionController<W, S> {
                 })
                 .await?;
         }
+
         self.emit_turn_ended().await
     }
 
@@ -364,6 +377,7 @@ impl<W: AsyncWrite + Unpin, S> SessionController<W, S> {
                 if let Some(index) = self.pending_cancels.iter().position(|pending| *pending == request_id) {
                     self.pending_cancels.remove(index);
                 }
+
                 let message = match result {
                     Ok(()) => BridgeMessage::CancelAcknowledged { request_id, turn_id },
                     Err(message) => BridgeMessage::CancelRejected {
@@ -388,11 +402,14 @@ impl<W: AsyncWrite + Unpin, S> SessionController<W, S> {
                 let Some(turn) = self.active_turn.as_mut() else {
                     return Ok(());
                 };
-                let pending = std::mem::take(&mut turn.pending);
+
+                // Events can arrive before the send reply supplies the ID needed to match them.
+                let pending_evidence = std::mem::take(&mut turn.pending);
                 turn.sdk_id = Some(sdk_id.clone());
-                for evidence in pending {
+                for evidence in pending_evidence {
                     turn.observe(evidence);
                 }
+
                 self.out
                     .emit(&BridgeMessage::SendAccepted {
                         request_id,
@@ -403,6 +420,7 @@ impl<W: AsyncWrite + Unpin, S> SessionController<W, S> {
             }
             Err(message) => (SendRejectKind::SendFailed, message),
         };
+
         // Without a correlated turn ID, later terminal evidence cannot be attributed to this or a later turn.
         self.active_turn = None;
         self.reuse_safe = false;
@@ -417,6 +435,7 @@ impl<W: AsyncWrite + Unpin, S> SessionController<W, S> {
 
     async fn handle_event(&mut self, event: SessionEvent) -> std::io::Result<()> {
         self.emit_item(ItemSource::Session, &event).await?;
+
         if event.event_type == "session.shutdown" {
             let shutdown_type = event
                 .data
@@ -430,7 +449,8 @@ impl<W: AsyncWrite + Unpin, S> SessionController<W, S> {
                 )
                 .await;
         }
-        if let (Some(turn), Some(evidence)) = (self.active_turn.as_mut(), evidence(&event)) {
+
+        if let (Some(turn), Some(evidence)) = (self.active_turn.as_mut(), turn_evidence(&event)) {
             turn.observe(evidence);
             return self.emit_turn_ended().await;
         }
@@ -438,12 +458,12 @@ impl<W: AsyncWrite + Unpin, S> SessionController<W, S> {
     }
 
     async fn handle_recv_error(&mut self, error: &RecvError, source: &str) -> std::io::Result<bool> {
-        let (kind, open) = match error.kind() {
+        let (kind, keep_listening) = match error.kind() {
             RecvErrorKind::Lagged(_) => (ErrorKind::EventStreamLagged, true),
             _ => (ErrorKind::EventStreamClosed, false),
         };
         self.fail(kind, format!("{source} event stream: {error}")).await?;
-        Ok(open)
+        Ok(keep_listening)
     }
 
     // An incomplete or closed event stream can never prove success, so the active turn fails.
@@ -451,8 +471,10 @@ impl<W: AsyncWrite + Unpin, S> SessionController<W, S> {
         if self.session_failed {
             return Ok(());
         }
+
         self.session_failed = true;
         self.out.emit(&BridgeMessage::error(kind, message)).await?;
+
         if let Some(turn) = self.active_turn.as_mut() {
             turn.fail();
         }
@@ -467,6 +489,7 @@ impl<W: AsyncWrite + Unpin, S> SessionController<W, S> {
         let Some(sdk_id) = turn.sdk_id.clone() else {
             return Ok(());
         };
+
         let outcome = match turn.state {
             TurnState::Ended {
                 boundary_proven,
@@ -477,6 +500,7 @@ impl<W: AsyncWrite + Unpin, S> SessionController<W, S> {
             }
             TurnState::Running => return Ok(()),
         };
+
         let request_id = turn.request_id.clone();
         self.active_turn = None;
         self.out
@@ -495,16 +519,17 @@ impl<W: AsyncWrite + Unpin, S> SessionController<W, S> {
 }
 
 // Mirrors the SDK's own send-and-wait correlation: only root-agent events mark a turn's start, failure, and end.
-fn evidence(event: &SessionEvent) -> Option<Evidence> {
+fn turn_evidence(event: &SessionEvent) -> Option<Evidence> {
     if !event.agent_id.as_deref().is_none_or(str::is_empty) {
         return None;
     }
-    let text = |key: &str| event.data.get(key).and_then(Value::as_str).map(str::to_owned);
+
+    let text_field = |key: &str| event.data.get(key).and_then(Value::as_str).map(str::to_owned);
     match event.event_type.as_str() {
         "abort" => Some(Evidence::Abort),
-        "assistant.message" => text("originatingMessageId").map(Evidence::Started),
+        "assistant.message" => text_field("originatingMessageId").map(Evidence::Started),
         "session.autopilot_stopped" => {
-            let outcome = match text("reason").as_deref() {
+            let outcome = match text_field("reason").as_deref() {
                 Some("aborted") => TurnOutcome::Aborted,
                 Some("task_complete") => TurnOutcome::Completed,
                 _ => TurnOutcome::Failed,
@@ -529,10 +554,10 @@ fn evidence(event: &SessionEvent) -> Option<Evidence> {
             }),
             None => Some(Evidence::MalformedIdle),
         },
-        "session.warning" if text("warningType").as_deref() == Some("policy_blocked") => {
-            text("originatingMessageId").map(Evidence::Started)
+        "session.warning" if text_field("warningType").as_deref() == Some("policy_blocked") => {
+            text_field("originatingMessageId").map(Evidence::Started)
         }
-        "user.message" => text("messageId").map(Evidence::Started),
+        "user.message" => text_field("messageId").map(Evidence::Started),
         _ => None,
     }
 }

@@ -87,28 +87,31 @@ Write-Host "patch coverage ($Format): diffing $mergeBase..HEAD over $($DiffPath 
 
 # --- 1. changed: key -> @{ Path = <original repo-rel>; Lines = <hashset int> } --
 $changed = @{}
-$curKey = $null
+$fileKey = $null
 $newLine = 0
 $diff = git -C $repoRoot diff --find-renames --unified=0 --diff-filter=AMR $mergeBase HEAD -- $DiffPath
 if ($LASTEXITCODE -ne 0) { throw "Could not read changed production lines." }
 foreach ($line in $diff) {
     if ($line.StartsWith("+++ ")) {
         $raw = $line.Substring(4).Trim()
-        if ($raw -eq "/dev/null") { $curKey = $null; continue }
-        $orig = $raw -replace "^b/", ""
-        $curKey = Get-MatchKey $orig
-        if (-not $changed.ContainsKey($curKey)) {
-            $changed[$curKey] = @{ Path = $orig; Lines = [System.Collections.Generic.HashSet[int]]::new() }
+        if ($raw -eq "/dev/null") { $fileKey = $null; continue }
+
+        $relativePath = $raw -replace "^b/", ""
+        $fileKey = Get-MatchKey $relativePath
+        if (-not $changed.ContainsKey($fileKey)) {
+            $changed[$fileKey] = @{ Path = $relativePath; Lines = [System.Collections.Generic.HashSet[int]]::new() }
         }
         continue
     }
+
     if ($line.StartsWith("@@")) {
         if ($line -match "\+(\d+)(?:,(\d+))?") { $newLine = [int]$Matches[1] }
         continue
     }
-    if ($null -eq $curKey) { continue }
+
+    if ($null -eq $fileKey) { continue }
     if ($line.StartsWith("+") -and -not $line.StartsWith("+++")) {
-        [void]$changed[$curKey].Lines.Add($newLine)
+        [void]$changed[$fileKey].Lines.Add($newLine)
         $newLine++
     }
     # With --unified=0 there are no context lines; "-" lines and diff metadata do
@@ -120,25 +123,26 @@ $hits = @{}
 foreach ($path in $ReportPath) {
     if (-not (Test-Path -LiteralPath $path)) { Write-Error "report not found: $path"; exit 1 }
     [xml]$report = Get-Content -LiteralPath $path -Raw
+
     if ($Format -eq "cobertura") {
-        foreach ($pkg in $report.coverage.packages.package) {
-            foreach ($cls in $pkg.classes.class) {
-                $key = Get-CoberturaKey ([string]$cls.filename)
-                foreach ($ln in $cls.lines.line) {
-                    $k = "$key|$($ln.number)"
-                    if (-not $hits.ContainsKey($k)) { $hits[$k] = 0 }
-                    $hits[$k] += [int]$ln.hits
+        foreach ($package in $report.coverage.packages.package) {
+            foreach ($sourceClass in $package.classes.class) {
+                $key = Get-CoberturaKey ([string]$sourceClass.filename)
+                foreach ($lineEntry in $sourceClass.lines.line) {
+                    $lineKey = "$key|$($lineEntry.number)"
+                    if (-not $hits.ContainsKey($lineKey)) { $hits[$lineKey] = 0 }
+                    $hits[$lineKey] += [int]$lineEntry.hits
                 }
             }
         }
     } else {
-        foreach ($pkg in $report.report.package) {
-            foreach ($sf in $pkg.sourcefile) {
-                $key = Get-MatchKey "$SourceRoot/$($pkg.name)/$($sf.name)"
-                foreach ($ln in $sf.line) {
-                    $k = "$key|$($ln.nr)"
-                    if (-not $hits.ContainsKey($k)) { $hits[$k] = 0 }
-                    $hits[$k] += [int]$ln.ci   # covered instructions; >0 => covered
+        foreach ($package in $report.report.package) {
+            foreach ($sourceFile in $package.sourcefile) {
+                $key = Get-MatchKey "$SourceRoot/$($package.name)/$($sourceFile.name)"
+                foreach ($lineEntry in $sourceFile.line) {
+                    $lineKey = "$key|$($lineEntry.nr)"
+                    if (-not $hits.ContainsKey($lineKey)) { $hits[$lineKey] = 0 }
+                    $hits[$lineKey] += [int]$lineEntry.ci   # covered instructions; >0 => covered
                 }
             }
         }
@@ -170,13 +174,15 @@ foreach ($key in ($changed.Keys | Sort-Object)) {
         }
     }
 
-    foreach ($ln in ($entry.Lines | Sort-Object)) {
-        $k = "$key|$ln"
-        if (-not $hits.ContainsKey($k)) { continue } # non-executable / excluded — not considered
-        $where = "$($entry.Path):$ln"
-        if ($exemptLines.Contains($ln)) { $exempted.Add($where); continue }
+    foreach ($lineNumber in ($entry.Lines | Sort-Object)) {
+        $lineKey = "$key|$lineNumber"
+        if (-not $hits.ContainsKey($lineKey)) { continue } # non-executable / excluded — not considered
+
+        $where = "$($entry.Path):$lineNumber"
+        if ($exemptLines.Contains($lineNumber)) { $exempted.Add($where); continue }
+
         $considered++
-        if ($hits[$k] -gt 0) { $coveredCnt++ } else { $uncovered.Add($where) }
+        if ($hits[$lineKey] -gt 0) { $coveredCnt++ } else { $uncovered.Add($where) }
     }
 }
 

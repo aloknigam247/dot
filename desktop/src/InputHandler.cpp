@@ -6,7 +6,7 @@
 namespace dot {
 
 static const QHash<int, QString> &specialKeyMap() {
-    static const QHash<int, QString> m = {
+    static const QHash<int, QString> keyNames = {
         { Qt::Key_Escape, "Esc" },
         { Qt::Key_Tab, "Tab" },
         { Qt::Key_Backtab, "Tab" },
@@ -37,16 +37,16 @@ static const QHash<int, QString> &specialKeyMap() {
         { Qt::Key_F11, "F11" },
         { Qt::Key_F12, "F12" },
     };
-    return m;
+    return keyNames;
 }
 
 QString InputHandler::modString(Qt::KeyboardModifiers mods) {
-    QString s;
-    if(mods & Qt::ShiftModifier) s += QStringLiteral("S-");
-    if(mods & Qt::ControlModifier) s += QStringLiteral("C-");
-    if(mods & Qt::AltModifier) s += QStringLiteral("M-");
-    if(mods & Qt::MetaModifier) s += QStringLiteral("D-");
-    return s;
+    QString prefix;
+    if(mods & Qt::ShiftModifier) prefix += QStringLiteral("S-");
+    if(mods & Qt::ControlModifier) prefix += QStringLiteral("C-");
+    if(mods & Qt::AltModifier) prefix += QStringLiteral("M-");
+    if(mods & Qt::MetaModifier) prefix += QStringLiteral("D-");
+    return prefix;
 }
 
 QString InputHandler::keyToNvim(QKeyEvent *ev) {
@@ -70,10 +70,10 @@ QString InputHandler::keyToNvim(QKeyEvent *ev) {
     if(text.isEmpty()) return {};
 
     if(text.size() == 1) {
-        const QChar c = text.at(0);
+        const QChar character = text.at(0);
 
         // Control characters (< 0x20). Map Ctrl+letter to <C-letter>.
-        if(c.unicode() < 0x20) {
+        if(character.unicode() < 0x20) {
             if((mods & Qt::ControlModifier) && key >= Qt::Key_A && key <= Qt::Key_Z) {
                 const QChar letter = QChar('a' + (key - Qt::Key_A));
                 // Shift is never encoded by a control character, so it must
@@ -95,24 +95,25 @@ QString InputHandler::keyToNvim(QKeyEvent *ev) {
                                          !(mods & (Qt::AltModifier | Qt::MetaModifier)) &&
                                          key >= Qt::Key_A && key <= Qt::Key_Z;
 
-            Qt::KeyboardModifiers rest = mods;
+            Qt::KeyboardModifiers prefixModifiers = mods;
             // Shift is already encoded by uppercase when text reflects it; strip it.
-            if(!ctrlShiftLetter) rest.setFlag(Qt::ShiftModifier, false);
+            if(!ctrlShiftLetter) prefixModifiers.setFlag(Qt::ShiftModifier, false);
+
             // Inside a <...> token the angle brackets themselves must be
             // referred to by name, otherwise the keycode is ambiguous
             // (e.g. <C-<lt>> would nest brackets; <C->> would terminate early).
             QString keyPart;
             // Lowercase so both Qt deliveries of Ctrl+Shift+letter agree.
             if(ctrlShiftLetter) keyPart = QChar('a' + (key - Qt::Key_A));
-            else if(c == QChar('<')) keyPart = QStringLiteral("lt");
-            else if(c == QChar('>')) keyPart = QStringLiteral("gt");
-            else if(c == QChar(' ')) keyPart = QStringLiteral("Space");
-            else if(c == QChar('|')) keyPart = QStringLiteral("Bar");
-            else keyPart = QString(c);
-            return QStringLiteral("<%1%2>").arg(modString(rest), keyPart);
+            else if(character == QChar('<')) keyPart = QStringLiteral("lt");
+            else if(character == QChar('>')) keyPart = QStringLiteral("gt");
+            else if(character == QChar(' ')) keyPart = QStringLiteral("Space");
+            else if(character == QChar('|')) keyPart = QStringLiteral("Bar");
+            else keyPart = QString(character);
+            return QStringLiteral("<%1%2>").arg(modString(prefixModifiers), keyPart);
         }
 
-        if(c == QChar('<')) return QStringLiteral("<lt>");
+        if(character == QChar('<')) return QStringLiteral("<lt>");
         return text;
     }
 
@@ -120,72 +121,77 @@ QString InputHandler::keyToNvim(QKeyEvent *ev) {
 }
 
 InputHandler::MouseInput InputHandler::mouseFor(QMouseEvent *ev, QEvent::Type type) {
-    MouseInput m;
+    MouseInput input;
     // Qt sets ev->button() only on press/release transitions; during a drag
     // (QEvent::MouseMove) it's Qt::NoButton and only ev->buttons() carries
     // the held set. Derive the logical button from the held set on drag,
     // otherwise the drag would silently drop on the floor and visual-mode
     // selection would only enter on mouse release.
-    Qt::MouseButton btn = Qt::NoButton;
+    Qt::MouseButton button = Qt::NoButton;
     if(type == QEvent::MouseMove) {
         const Qt::MouseButtons held = ev->buttons();
-        if(held & Qt::LeftButton) btn = Qt::LeftButton;
-        else if(held & Qt::MiddleButton) btn = Qt::MiddleButton;
-        else if(held & Qt::RightButton) btn = Qt::RightButton;
-        else return m; // hover, nothing to send
+        if(held & Qt::LeftButton) button = Qt::LeftButton;
+        else if(held & Qt::MiddleButton) button = Qt::MiddleButton;
+        else if(held & Qt::RightButton) button = Qt::RightButton;
+        else return input; // hover, nothing to send
     } else {
-        btn = ev->button();
+        button = ev->button();
     }
-    switch(btn) {
+
+    switch(button) {
         case Qt::LeftButton:
-            m.button = QStringLiteral("left");
+            input.button = QStringLiteral("left");
             break;
         case Qt::RightButton:
-            m.button = QStringLiteral("right");
+            input.button = QStringLiteral("right");
             break;
         case Qt::MiddleButton:
-            m.button = QStringLiteral("middle");
+            input.button = QStringLiteral("middle");
             break;
         default:
-            return m;
+            return input;
     }
+
     switch(type) {
         case QEvent::MouseButtonPress:
-            m.action = QStringLiteral("press");
+            input.action = QStringLiteral("press");
             break;
         case QEvent::MouseButtonRelease:
-            m.action = QStringLiteral("release");
+            input.action = QStringLiteral("release");
             break;
         case QEvent::MouseMove:
-            m.action = QStringLiteral("drag");
+            input.action = QStringLiteral("drag");
             break;
         default:
-            return m;
+            return input;
     }
-    QString mod;
+
+    QString modifier;
     const Qt::KeyboardModifiers mods = ev->modifiers();
-    if(mods & Qt::ShiftModifier) mod += QStringLiteral("S-");
-    if(mods & Qt::ControlModifier) mod += QStringLiteral("C-");
-    if(mods & Qt::AltModifier) mod += QStringLiteral("M-");
-    m.modifier = std::move(mod);
-    m.valid = true;
-    return m;
+    if(mods & Qt::ShiftModifier) modifier += QStringLiteral("S-");
+    if(mods & Qt::ControlModifier) modifier += QStringLiteral("C-");
+    if(mods & Qt::AltModifier) modifier += QStringLiteral("M-");
+    input.modifier = std::move(modifier);
+    input.valid = true;
+    return input;
 }
 
 InputHandler::MouseInput InputHandler::wheelFor(int deltaX, int deltaY,
                                                 Qt::KeyboardModifiers mods) {
-    MouseInput m;
-    if(deltaX == 0 && deltaY == 0) return m;
-    m.button = QStringLiteral("wheel");
+    MouseInput input;
+    if(deltaX == 0 && deltaY == 0) return input;
+
+    input.button = QStringLiteral("wheel");
     // Widen before qAbs: qAbs(INT_MIN) is undefined and asserts in debug Qt.
     if(qAbs(static_cast<qint64>(deltaX)) > qAbs(static_cast<qint64>(deltaY))) {
-        m.action = deltaX > 0 ? QStringLiteral("left") : QStringLiteral("right");
+        input.action = deltaX > 0 ? QStringLiteral("left") : QStringLiteral("right");
     } else {
-        m.action = deltaY > 0 ? QStringLiteral("up") : QStringLiteral("down");
+        input.action = deltaY > 0 ? QStringLiteral("up") : QStringLiteral("down");
     }
-    m.modifier = modString(mods);
-    m.valid = true;
-    return m;
+
+    input.modifier = modString(mods);
+    input.valid = true;
+    return input;
 }
 
 } // namespace dot

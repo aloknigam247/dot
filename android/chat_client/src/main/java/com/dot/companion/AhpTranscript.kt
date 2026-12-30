@@ -24,20 +24,23 @@ import com.microsoft.agenthostprotocol.generated.ResponsePartMarkdown
  */
 object AhpTranscript {
     fun fromChats(chats: Collection<ChatState>): List<UiMessage> {
-        val out = ArrayList<UiMessage>()
+        val rows = ArrayList<UiMessage>()
+
         for (chat in chats) {
             for (turn in chat.turns) {
-                appendTurn(out, chat.resource, turn.id, turn.message, turn.responseParts, streaming = false)
+                appendTurn(rows, chat.resource, turn.id, turn.message, turn.responseParts, streaming = false)
             }
+
             chat.activeTurn?.let { active ->
-                appendTurn(out, chat.resource, active.id, active.message, active.responseParts, streaming = true)
+                appendTurn(rows, chat.resource, active.id, active.message, active.responseParts, streaming = true)
             }
         }
-        return out
+
+        return rows
     }
 
     private fun appendTurn(
-        out: MutableList<UiMessage>,
+        rows: MutableList<UiMessage>,
         chatUri: String,
         turnId: String,
         message: Message,
@@ -46,7 +49,7 @@ object AhpTranscript {
     ) {
         if (message.text.isNotEmpty()) {
             val role = if (message.origin.kind == MessageKind.USER) "user" else "assistant"
-            out.add(
+            rows.add(
                 UiMessage(
                     id = "$chatUri#$turnId:msg",
                     role = role,
@@ -56,8 +59,9 @@ object AhpTranscript {
                 ),
             )
         }
+
         parts.forEachIndexed { index, part ->
-            out.add(
+            rows.add(
                 UiMessage(
                     id = "$chatUri#$turnId:part$index",
                     role = "assistant",
@@ -67,8 +71,9 @@ object AhpTranscript {
                 ),
             )
         }
+
         if (streaming && parts.isEmpty()) {
-            out.add(
+            rows.add(
                 UiMessage(
                     id = "$chatUri#$turnId:reply",
                     role = "assistant",

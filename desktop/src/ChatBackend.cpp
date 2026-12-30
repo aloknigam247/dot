@@ -32,9 +32,11 @@ ChatBackend::ChatBackend(QObject *parent) : QObject(parent) {
 ChatBackend::~ChatBackend() {
     m_deadline.stop();
     if(!m_process) return;
+
     m_process->disconnect(this);
     m_process->closeWriteChannel();
     if(m_process->state() != QProcess::NotRunning) m_process->waitForFinished(500);
+
     closeJob();
     if(m_process->state() != QProcess::NotRunning) m_process->waitForFinished(500);
 }
@@ -57,6 +59,7 @@ bool ChatBackend::send(const QString &prompt) {
                                   })
                         .toJson(QJsonDocument::Compact) +
                     '\n';
+
     if(m_state == State::Idle) {
         m_state = State::Starting;
         m_process = new QProcess(this);
@@ -82,14 +85,17 @@ void ChatBackend::closeJob() {
 
 void ChatBackend::consume(const BridgeRecord &record) {
     appendRow(record.rowText);
-    const auto pending = m_state == State::AwaitingAcceptance && record.requestId == m_requestId;
+    const auto matchesPendingRequest =
+        m_state == State::AwaitingAcceptance && record.requestId == m_requestId;
     const auto starting = m_state == State::Starting;
+
     const auto mismatch = [this] {
         failConnection(tr("Bridge reply does not match the pending request or active turn."));
     };
     const auto unexpected = [this] {
         failConnection(tr("Bridge record arrived out of sequence."));
     };
+
     switch(record.kind) {
         case BridgeRecord::Kind::CancelReply:
             unexpected();
@@ -115,7 +121,7 @@ void ChatBackend::consume(const BridgeRecord &record) {
             else unexpected();
             break;
         case BridgeRecord::Kind::SendAccepted:
-            if(pending) {
+            if(matchesPendingRequest) {
                 m_state = State::Active;
                 m_activeTurnId = record.turnId;
                 m_deadline.stop();
@@ -125,7 +131,7 @@ void ChatBackend::consume(const BridgeRecord &record) {
             }
             break;
         case BridgeRecord::Kind::SendRejected:
-            if(pending) failConnection(tr("Bridge cannot accept more prompts."));
+            if(matchesPendingRequest) failConnection(tr("Bridge cannot accept more prompts."));
             else mismatch();
             break;
         case BridgeRecord::Kind::TurnEnded:
@@ -156,14 +162,17 @@ void ChatBackend::failConnection(const QString &reason) {
     if(m_state == State::Failed) return;
     m_state = State::Failed;
     m_deadline.stop();
+
     drainStderr();
-    auto tail = QString::fromUtf8(m_stderrTail);
-    while(!tail.isEmpty() && tail.back().isSpace()) tail.chop(1);
+    auto stderrText = QString::fromUtf8(m_stderrTail);
+    while(!stderrText.isEmpty() && stderrText.back().isSpace()) stderrText.chop(1);
     appendRow(QStringLiteral("dot: ") + reason +
-              (tail.isEmpty() ? QString() : QStringLiteral("\n") + tail));
+              (stderrText.isEmpty() ? QString() : QStringLiteral("\n") + stderrText));
+
     m_activeTurnId.clear();
     m_requestId.clear();
     m_requestLine.clear();
+
     if(m_process->state() != QProcess::NotRunning) {
         m_process->closeWriteChannel();
         m_deadline.start(m_retireTimeoutMs);
@@ -172,9 +181,10 @@ void ChatBackend::failConnection(const QString &reason) {
     }
 }
 
-void ChatBackend::startBridge() {
+void ChatBackend::connectBridgeSignals() {
     connect(m_process, &QProcess::readyReadStandardError, this, &ChatBackend::drainStderr);
     connect(m_process, &QProcess::readyReadStandardOutput, this, &ChatBackend::drainStdout);
+
     connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         // finished drains both channels before reporting a crashed process.
         if(error != QProcess::Crashed)
@@ -183,14 +193,20 @@ void ChatBackend::startBridge() {
     connect(m_process, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus) {
         drainStdout();
         drainStderr();
-        const auto partial = m_process->readAllStandardOutput();
-        if(!partial.isEmpty()) appendRow(QString::fromUtf8(partial));
-        failConnection((partial.isEmpty() ? tr("Bridge exited with code %1.")
-                                          : tr("Bridge exited with code %1 mid-record."))
+
+        const auto partialRecord = m_process->readAllStandardOutput();
+        if(!partialRecord.isEmpty()) appendRow(QString::fromUtf8(partialRecord));
+        failConnection((partialRecord.isEmpty() ? tr("Bridge exited with code %1.")
+                                                : tr("Bridge exited with code %1 mid-record."))
                            .arg(exitCode));
+
         m_deadline.stop();
         closeJob();
     });
+}
+
+void ChatBackend::startBridge() {
+    connectBridgeSignals();
     m_process->setProcessChannelMode(QProcess::SeparateChannels);
     m_process->setProgram(m_bridgeProgram.isEmpty()
                               ? QDir(QCoreApplication::applicationDirPath())
@@ -210,6 +226,7 @@ void ChatBackend::startBridge() {
         return;
         // no-cover:end
     }
+
     InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
     if(size == 0 || GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
         // no-cover:start - Windows API failure cannot be induced safely.
@@ -217,6 +234,7 @@ void ChatBackend::startBridge() {
         return;
         // no-cover:end
     }
+
     std::vector<std::byte> storage(size);
     // The Windows API exposes a variable-sized opaque attribute list.
     void *buffer = storage.data();
@@ -236,6 +254,7 @@ void ChatBackend::startBridge() {
         return;
         // no-cover:end
     }
+
     m_process->setCreateProcessArgumentsModifier(
         [&startup, attributes](QProcess::CreateProcessArguments *args) {
         startup.StartupInfo = *args->startupInfo;
@@ -245,6 +264,7 @@ void ChatBackend::startBridge() {
         args->flags |= EXTENDED_STARTUPINFO_PRESENT;
     });
 #endif
+
     m_deadline.start(m_readyTimeoutMs);
     m_process->start();
 #ifdef Q_OS_WIN
@@ -259,6 +279,7 @@ void ChatBackend::writeRequest() {
         failConnection(tr("Cannot write prompt to the bridge; delivery is uncertain."));
         return;
     }
+
     m_requestLine.clear();
     m_state = State::AwaitingAcceptance;
     m_deadline.start(m_acceptTimeoutMs);

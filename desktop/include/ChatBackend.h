@@ -48,6 +48,7 @@ private:
 
     void appendRow(const QString &text);
     void closeJob();
+    void connectBridgeSignals();
     void consume(const BridgeRecord &record);
     void drainStderr();
     void drainStdout();

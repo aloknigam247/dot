@@ -132,11 +132,14 @@ function Get-RustCodeText([string]$source) {
     $token = [regex]('//[^\n]*|/\*|(?<!\w)[bc]?r(#*)"[\s\S]*?"\1|"(?:[^"\\]|\\[\s\S])*"' +
         "|'(?:[^'\\\n]|\\'|\\[^'\n][^'\n]*)'")
     $builder = [Text.StringBuilder]::new($source.Length)
+
     while ($position -lt $source.Length) {
         $match = $token.Match($source, $position)
         if (-not $match.Success) { break }
+
         $end = $match.Index + $match.Length
         if ($match.Value -eq "/*") {
+            # Block comments can nest, so the first closing delimiter may belong to an inner comment.
             $depth = 1
             while ($depth -gt 0) {
                 $close = $source.IndexOf("*/", $end, [StringComparison]::Ordinal)
@@ -154,10 +157,12 @@ function Get-RustCodeText([string]$source) {
                 }
             }
         }
+
         [void]$builder.Append($source, $position, $match.Index - $position)
         [void]$builder.Append(($source.Substring($match.Index, $end - $match.Index) -replace "[^\r\n]", " "))
         $position = $end
     }
+
     if ($position -lt $source.Length) { [void]$builder.Append($source, $position, $source.Length - $position) }
     return $builder.ToString()
 }
@@ -177,6 +182,7 @@ function Assert-UnitTestModuleConvention([string]$relativePath) {
             if ($code[$end] -eq "[") { $depth++ } elseif ($code[$end] -eq "]") { $depth-- }
             $end++
         }
+
         $content = $code.Substring($contentStart, $end - $contentStart - [int]($depth -eq 0)) -replace "\s+", ""
         $reason = if ($content -cmatch '^(?:::)?(?:\w+::)*test(?:\(|$)') {
             "test attribute"
@@ -191,6 +197,7 @@ function Assert-UnitTestModuleConvention([string]$relativePath) {
         }
         if ($reason) { $violations.Add("${relativePath}:$(& $getLine $attribute.Index): $reason") }
     }
+
     foreach ($module in ([regex]'\bmod\s+tests\b').Matches($code)) {
         if (-not $allowedModules.Contains($module.Index)) {
             $violations.Add(
@@ -198,6 +205,7 @@ function Assert-UnitTestModuleConvention([string]$relativePath) {
             )
         }
     }
+
     if ($violations.Count -gt 0) {
         throw ("Rust unit tests must live in a tests.rs module declared as '#[cfg(test)] mod tests;':`n  " +
             ($violations -join "`n  "))
@@ -323,6 +331,7 @@ function Normalize-CoberturaReport($workspace, $sourceInfo, [string]$reportPath)
     if ($workspace.hasProductionPackage -and $classes.Count -eq 0) {
         throw "Cobertura report for workspace '$($workspace.root)' contains no classes."
     }
+
     foreach ($class in $classes) {
         $key = Get-ProductionSourceKey ([string]$class.GetAttribute("filename")) $workspaceContext $workspaceFiles
         if (-not $key) { continue }
@@ -336,6 +345,7 @@ function Normalize-CoberturaReport($workspace, $sourceInfo, [string]$reportPath)
             if (-not [long]::TryParse($line.GetAttribute("hits"), [ref]$hits) -or $hits -lt 0) {
                 throw "Invalid Cobertura hit count for ${key}:$lineNumber in '$reportPath'."
             }
+
             if (-not $files.ContainsKey($key)) { $files[$key] = @{} }
             $files[$key][$lineNumber] += $hits
         }
@@ -363,6 +373,7 @@ function Normalize-CoberturaReport($workspace, $sourceInfo, [string]$reportPath)
             $coverage.SetAttribute($attribute, $report.DocumentElement.GetAttribute($attribute))
         }
     }
+
     foreach ($key in ($files.Keys | Sort-Object)) {
         $class = $classList.AppendChild($production.CreateElement("class"))
         $lineHits = $files[$key]
@@ -373,15 +384,18 @@ function Normalize-CoberturaReport($workspace, $sourceInfo, [string]$reportPath)
         $class.SetAttribute("line-rate", [Xml.XmlConvert]::ToString([double]($classCovered / $lineHits.Count)))
         $class.SetAttribute("name", $key)
         [void]$class.AppendChild($production.CreateElement("methods"))
+
         $lines = $class.AppendChild($production.CreateElement("lines"))
         foreach ($number in ($lineHits.Keys | Sort-Object)) {
             $line = $lines.AppendChild($production.CreateElement("line"))
             $line.SetAttribute("hits", [string]$lineHits[$number])
             $line.SetAttribute("number", [string]$number)
         }
+
         $covered += $classCovered
         $valid += $lineHits.Count
     }
+
     $rate = if ($valid) { [Xml.XmlConvert]::ToString([double]($covered / $valid)) } else { "0" }
     $coverage.SetAttribute("line-rate", $rate)
     $coverage.SetAttribute("lines-covered", [string]$covered)

@@ -68,6 +68,7 @@ class NativeSmokeTest {
                 a.catalogue()
                 b.catalogue()
                 app.awaitOutput("host b (B): CatalogReady")
+
                 app.command("select b $SESSION")
                 b.subscribe()
                 app.awaitOutput("host b (B): ChatReady")
@@ -76,6 +77,7 @@ class NativeSmokeTest {
                 assertEquals(b.defaultChat, dispatch.channel)
                 assertEquals("hello", (dispatch.action as StateActionChatTurnStarted).value.message.text)
                 app.awaitOutput("queued (not acknowledged)")
+
                 b.startTurn()
                 b.delta("Hi")
                 app.awaitOutput("assistant: Hi")
@@ -84,6 +86,7 @@ class NativeSmokeTest {
                 app.awaitOutput("assistant: Hi there")
                 b.completeTurn()
                 assertEquals(null, a.frames.poll(100, TimeUnit.MILLISECONDS))
+
                 app.command("sessions")
                 assertTrue(a.closed.await(5, TimeUnit.SECONDS))
                 assertTrue(b.closed.await(5, TimeUnit.SECONDS))
@@ -95,6 +98,7 @@ class NativeSmokeTest {
                 nextB.catalogue()
                 app.awaitOutput("host a (A): CatalogReady", occurrence = 2)
                 app.awaitOutput("host b (B): CatalogReady", occurrence = 2)
+
                 app.command("select a $SESSION")
                 nextA.subscribe()
                 app.awaitOutput("host a (A): ChatReady")
@@ -102,6 +106,7 @@ class NativeSmokeTest {
                 assertEquals(nextA.defaultChat, nextA.dispatch().channel)
                 assertEquals(null, nextB.frames.poll(100, TimeUnit.MILLISECONDS))
                 app.recordPeakWorkingSet()
+
                 app.command("quit")
                 app.awaitExit()
                 app.awaitOutput("closed")
@@ -118,6 +123,7 @@ class NativeSmokeTest {
             val reports = reports()
             val report = File(reports, "ctrl_c_$id.json")
             val signal = File(reports, "ctrl_c_$id.signal")
+
             val helperOutput = StringBuffer()
             val helper =
                 ProcessBuilder(
@@ -135,13 +141,16 @@ class NativeSmokeTest {
                     signal.absolutePath,
                 ).redirectErrorStream(true).start()
             val drain = thread(isDaemon = true) { helperOutput.append(helper.inputStream.reader().readText()) }
+
             try {
                 val peer = hub.peer("a")
                 assertEquals("initialize", peer.request().method())
                 signal.writeText("ready")
+
                 assertTrue("Ctrl+C helper timed out:\n$helperOutput", helper.waitFor(30, TimeUnit.SECONDS))
                 drain.join(1000)
                 assertEquals("Ctrl+C helper failed:\n$helperOutput", 0, helper.exitValue())
+
                 val result = Ahp.json.parseToJsonElement(report.readText()).jsonObject
                 assertEquals("true", result.getValue("eventDelivered").jsonPrimitive.content)
                 assertTrue(
@@ -180,11 +189,13 @@ class NativeSmokeTest {
             store.load(null, null)
             store.setCertificateEntry("ca", ca.certificate)
             trust.outputStream().use { store.store(it, "test-only".toCharArray()) }
+
             val trustArgs =
                 listOf(
                     "-Djavax.net.ssl.trustStore=${trust.absolutePath}",
                     "-Djavax.net.ssl.trustStorePassword=test-only",
                 )
+
             for (mode in listOf("trusted", "untrusted", "wrong-host")) {
                 val cert =
                     HeldCertificate
@@ -193,6 +204,7 @@ class NativeSmokeTest {
                         .addSubjectAlternativeName(if (mode == "wrong-host") "wrong.invalid" else "localhost")
                         .signedBy(ca)
                         .build()
+
                 Hub(HandshakeCertificates.Builder().heldCertificate(cert, ca.certificate).build()).use { hub ->
                     NativeProcess(if (mode == "untrusted") emptyList() else trustArgs).use { app ->
                         app.command("connect ${hub.endpoint}")
@@ -202,6 +214,7 @@ class NativeSmokeTest {
                             a.catalogue()
                             b.catalogue()
                             app.awaitOutput("host a (A): CatalogReady")
+
                             app.command("select a $SESSION")
                             a.subscribe()
                             app.awaitOutput("host a (A): ChatReady")
@@ -213,6 +226,7 @@ class NativeSmokeTest {
                             assertTrue(hub.incomingA.isEmpty())
                             assertTrue(hub.incomingB.isEmpty())
                         }
+
                         app.command("quit")
                         app.awaitExit()
                     }
@@ -231,6 +245,7 @@ class NativeSmokeTest {
                 val peer = hub.peer("a")
                 assertEquals("initialize", peer.request().method())
                 app.awaitOutput("DirectFallback")
+
                 app.eof()
                 app.awaitExit()
                 assertTrue(peer.closed.await(5, TimeUnit.SECONDS))
@@ -396,6 +411,7 @@ class NativeSmokeTest {
                     snapshots = emptyList(),
                 ),
             )
+
             val list = request()
             assertEquals("listSessions", list.method())
             val summary =
@@ -421,6 +437,7 @@ class NativeSmokeTest {
                     .getValue("channel")
                     .jsonPrimitive.content,
             )
+
             val chats = listOf("ahp-chat:/$host-other", defaultChat)
             val session =
                 SessionState(
@@ -437,6 +454,7 @@ class NativeSmokeTest {
                 SubscribeResult.serializer(),
                 SubscribeResult(Snapshot(SESSION, SnapshotState.Session(session), 0)),
             )
+
             for (chat in chats) {
                 val subscribe = request()
                 assertEquals("subscribe", subscribe.method())
@@ -448,6 +466,7 @@ class NativeSmokeTest {
                         .getValue("channel")
                         .jsonPrimitive.content,
                 )
+
                 val state =
                     ChatState(
                         resource = chat,

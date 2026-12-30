@@ -22,21 +22,23 @@ public:
     }
 
     QImage render(QQuickItem *item, std::optional<qreal> targetDpr = {}) {
-        const int w = static_cast<int>(item->width());
-        const int h = static_cast<int>(item->height());
+        const int width = static_cast<int>(item->width());
+        const int height = static_cast<int>(item->height());
         item->setParentItem(m_window.contentItem());
-        m_window.resize(w, h);
+        m_window.resize(width, height);
+
         const qreal dpr = targetDpr.value_or(m_window.devicePixelRatio());
         if(!qIsFinite(dpr) || dpr <= 0) {
             qWarning() << "Invalid scene graph capture DPR" << dpr;
             return {};
         }
-        const QSize size(qRound(w * dpr), qRound(h * dpr));
-        if(m_image.isNull() || m_image.size() != size ||
+
+        const QSize pixelSize(qRound(width * dpr), qRound(height * dpr));
+        if(m_image.isNull() || m_image.size() != pixelSize ||
            !qFuzzyCompare(m_image.devicePixelRatio(), dpr)) {
-            m_image = QImage(size, QImage::Format_ARGB32_Premultiplied);
+            m_image = QImage(pixelSize, QImage::Format_ARGB32_Premultiplied);
             if(m_image.isNull()) {
-                qWarning() << "Could not allocate the scene graph capture" << size;
+                qWarning() << "Could not allocate the scene graph capture" << pixelSize;
                 return {};
             }
             m_image.setDevicePixelRatio(dpr);
@@ -45,6 +47,7 @@ public:
             target.setDevicePixelRatio(dpr);
             m_window.setRenderTarget(target);
         }
+
         m_control.polishItems();
         m_control.sync();
         m_control.render();

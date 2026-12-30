@@ -64,8 +64,8 @@ private:
         std::optional<QVariant> cli;
     };
 
-    static QVariant resolve(const Entry &e);
-    void applyAndNotify(const QString &name, Entry &e, const QVariant &before);
+    static QVariant resolve(const Entry &entry);
+    void notifyIfChanged(const QString &name, const Entry &entry, const QVariant &before);
 
     QHash<QString, Entry> m_entries;
     quint64 m_gGlobalReadGeneration = 0;

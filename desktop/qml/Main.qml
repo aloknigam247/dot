@@ -60,6 +60,7 @@ Window {
     function _maybeResize() {
         if (_startupFailed) return
         if (_requestedCols === 0 || _requestedRows === 0) return
+
         if ($connector.attached) {
             $connector.tryResize(_requestedCols, _requestedRows)
             _showSafetyTimer.restart()
@@ -74,12 +75,13 @@ Window {
         if (_startupFailed) return
         if (!$connector.colorPalette.chromeValid || !$connector.colorPalette.paneValid) return
         if (_requestedCols === 0 || _requestedRows === 0) return
-        const g = $connector.grid
-        const gc = g.gridCols(1)
-        const gr = g.gridRows(1)
-        if (gc > 0 && gr > 0 && (_showSafetyExpired || (gc === _requestedCols && gr === _requestedRows))) {
+
+        const editorGrid = $connector.grid
+        const cols = editorGrid.gridCols(1)
+        const rows = editorGrid.gridRows(1)
+        if (cols > 0 && rows > 0 && (_showSafetyExpired || (cols === _requestedCols && rows === _requestedRows))) {
             _shown = true
-            _applyNvimSize(gc, gr)
+            _applyNvimSize(cols, rows)
             window.visible = true
         }
     }
@@ -105,10 +107,11 @@ Window {
             window.visibility = Window.Windowed
             return
         }
+
         // Fit Neovim in parallel with the OS fullscreen transition.
-        const scr = window.screen
-        if (scr) {
-            const cells = shell.metrics.cellsForWindow(scr.width, scr.height, chatPanel.visible)
+        const currentScreen = window.screen
+        if (currentScreen) {
+            const cells = shell.metrics.cellsForWindow(currentScreen.width, currentScreen.height, chatPanel.visible)
             $connector.tryResize(cells.width, cells.height)
         }
         window.visibility = Window.FullScreen
@@ -312,6 +315,7 @@ Window {
         }
         onPositionChanged: (mouse) => {
             if (!pressed) return
+
             const edge = mapToItem(null, mouse.x, 0).x - grabOffset
             // Physical limits come first: the minimum fitted columns can leave unused pixels.
             if (edge <= window.width - hi) {
@@ -319,10 +323,10 @@ Window {
             } else if (edge >= window.width - lo) {
                 setChatAllocation(lo)
             } else {
-                const target = shell.metrics.cellsForWindow(edge, window.height, false).width
-                const current = shell.metrics.grid.cellsForSize(Qt.size(shell.width, shell.height)).width
-                if (target !== current)
-                    setChatAllocation(shell.metrics.chatAllocationForEditorColumns(window.width, target))
+                const targetCols = shell.metrics.cellsForWindow(edge, window.height, false).width
+                const currentCols = shell.metrics.grid.cellsForSize(Qt.size(shell.width, shell.height)).width
+                if (targetCols !== currentCols)
+                    setChatAllocation(shell.metrics.chatAllocationForEditorColumns(window.width, targetCols))
             }
         }
 
@@ -393,28 +397,32 @@ Window {
                 ctx.strokeStyle = tint
                 ctx.lineJoin = "round"
                 ctx.lineWidth = strokeWidth
+
                 const inset = strokeWidth / 2
-                const bx = (width - symbolSize) / 2 + inset
-                const by = (height - symbolSize) / 2 + inset
-                const bw = Math.max(0, symbolSize - strokeWidth)
-                const tailHeight = Math.min(chatToggle.padding, bw / 3)
-                const bh = Math.max(0, bw - tailHeight)
-                const r = Math.min(cornerRadius, bw / 2, bh / 2)
-                const tailWidth = Math.min(chatToggle.padding, Math.max(0, bw - 2 * r))
-                const tailX = Math.min(bw - r - tailWidth, Math.max(r, bw / 3))
+                const left = (width - symbolSize) / 2 + inset
+                const top = (height - symbolSize) / 2 + inset
+                const bodyWidth = Math.max(0, symbolSize - strokeWidth)
+                const tailHeight = Math.min(chatToggle.padding, bodyWidth / 3)
+                const bodyHeight = Math.max(0, bodyWidth - tailHeight)
+                const radius = Math.min(cornerRadius, bodyWidth / 2, bodyHeight / 2)
+                const tailWidth = Math.min(chatToggle.padding, Math.max(0, bodyWidth - 2 * radius))
+                const tailX = Math.min(bodyWidth - radius - tailWidth, Math.max(radius, bodyWidth / 3))
+
                 ctx.beginPath()
-                ctx.moveTo(bx + r, by)
-                ctx.lineTo(bx + bw - r, by)
-                ctx.arcTo(bx + bw, by, bx + bw, by + r, r)
-                ctx.lineTo(bx + bw, by + bh - r)
-                ctx.arcTo(bx + bw, by + bh, bx + bw - r, by + bh, r)
-                ctx.lineTo(bx + tailX + tailWidth, by + bh)
-                ctx.lineTo(bx + tailX, by + bh + tailHeight)
-                ctx.lineTo(bx + tailX, by + bh)
-                ctx.lineTo(bx + r, by + bh)
-                ctx.arcTo(bx, by + bh, bx, by + bh - r, r)
-                ctx.lineTo(bx, by + r)
-                ctx.arcTo(bx, by, bx + r, by, r)
+                ctx.moveTo(left + radius, top)
+                ctx.lineTo(left + bodyWidth - radius, top)
+                ctx.arcTo(left + bodyWidth, top, left + bodyWidth, top + radius, radius)
+                ctx.lineTo(left + bodyWidth, top + bodyHeight - radius)
+                ctx.arcTo(left + bodyWidth, top + bodyHeight, left + bodyWidth - radius, top + bodyHeight, radius)
+
+                ctx.lineTo(left + tailX + tailWidth, top + bodyHeight)
+                ctx.lineTo(left + tailX, top + bodyHeight + tailHeight)
+                ctx.lineTo(left + tailX, top + bodyHeight)
+
+                ctx.lineTo(left + radius, top + bodyHeight)
+                ctx.arcTo(left, top + bodyHeight, left, top + bodyHeight - radius, radius)
+                ctx.lineTo(left, top + radius)
+                ctx.arcTo(left, top, left + radius, top, radius)
                 ctx.closePath()
                 ctx.stroke()
             }
