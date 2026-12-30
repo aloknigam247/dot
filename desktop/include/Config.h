@@ -65,7 +65,7 @@ private:
     };
 
     static QVariant resolve(const Entry &entry);
-    void notifyIfChanged(const QString &name, Entry &entry, const QVariant &before);
+    void notifyIfChanged(const QString &name, const Entry &entry, const QVariant &before);
 
     QHash<QString, Entry> m_entries;
     quint64 m_gGlobalReadGeneration = 0;

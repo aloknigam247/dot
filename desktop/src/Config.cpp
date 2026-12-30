@@ -44,10 +44,9 @@ QVariant Config::resolve(const Entry &entry) {
     return entry.defaultValue;
 }
 
-void Config::notifyIfChanged(const QString &name, Entry &entry, const QVariant &before) {
+void Config::notifyIfChanged(const QString &name, const Entry &entry, const QVariant &before) {
     const QVariant after = resolve(entry);
     if(after != before) { emit changed(name); }
-    Q_UNUSED(entry);
 }
 
 void Config::setFromDefault(const QString &name, QVariant value) {
