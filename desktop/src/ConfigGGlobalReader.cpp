@@ -13,26 +13,26 @@ namespace dot {
 
 constexpr auto kGGlobalPrefix = "dot_";
 
-static std::optional<QVariant> coerce(ConfigType type, const QVariant &raw) {
+static std::optional<QVariant> convertGlobalValue(ConfigType type, const QVariant &raw) {
     switch(type) {
         case ConfigType::Bool: {
             if(raw.typeId() == QMetaType::Bool) return raw;
             bool ok = false;
-            const qlonglong v = raw.toLongLong(&ok);
-            if(ok) return QVariant(v != 0);
+            const qlonglong value = raw.toLongLong(&ok);
+            if(ok) return QVariant(value != 0);
             return std::nullopt;
         }
         case ConfigType::Int: {
             bool ok = false;
-            const qlonglong v = raw.toLongLong(&ok);
+            const qlonglong value = raw.toLongLong(&ok);
             if(!ok) return std::nullopt;
-            return QVariant(v);
+            return QVariant(value);
         }
         case ConfigType::Float: {
             bool ok = false;
-            const double v = raw.toDouble(&ok);
+            const double value = raw.toDouble(&ok);
             if(!ok) return std::nullopt;
-            return QVariant(v);
+            return QVariant(value);
         }
         case ConfigType::String: {
             if(raw.canConvert<QString>()) return QVariant(raw.toString());
@@ -40,11 +40,11 @@ static std::optional<QVariant> coerce(ConfigType type, const QVariant &raw) {
         }
         case ConfigType::StringList: {
             if(raw.typeId() == QMetaType::QVariantList || raw.typeId() == QMetaType::QStringList) {
-                const QVariantList list = raw.toList();
-                QStringList out;
-                out.reserve(list.size());
-                for(const QVariant &v: list) out.push_back(v.toString());
-                return QVariant(out);
+                const QVariantList values = raw.toList();
+                QStringList strings;
+                strings.reserve(values.size());
+                for(const QVariant &value: values) strings.push_back(value.toString());
+                return QVariant(strings);
             }
             if(raw.canConvert<QString>()) { return QVariant(QStringList{ raw.toString() }); }
             return std::nullopt;
@@ -58,6 +58,7 @@ void ConfigGGlobalReader::read(NvimConnector &connector, Config &cfg) {
     QStringList names = cfg.registeredNames();
     const QPointer<Config> target(&cfg);
     for(QString &name: names) name.prepend(QLatin1StringView(kGGlobalPrefix));
+
     connector.readGGlobals(names,
                            [generation, target](NvimConnector::GGlobalSnapshotResult result) {
         if(!target || target->m_gGlobalReadGeneration != generation) return;
@@ -73,17 +74,20 @@ void ConfigGGlobalReader::readFromMap(const QHash<QString, QVariant> &vars, Conf
     QHash<QString, QVariant> snapshot;
     const QStringList names = cfg.registeredNames();
     snapshot.reserve(names.size());
+
     for(const QString &name: names) {
         const QString gName = QString::fromLatin1(kGGlobalPrefix) + name;
         const auto it = vars.constFind(gName);
         if(it == vars.cend()) continue;
-        const auto coerced = coerce(cfg.type(name), *it);
+
+        const auto coerced = convertGlobalValue(cfg.type(name), *it);
         if(!coerced) {
             qWarning().noquote() << "ConfigGGlobalReader:" << gName << "has an invalid type";
             continue;
         }
         snapshot.insert(name, *coerced);
     }
+
     cfg.replaceGGlobals(snapshot);
 }
 

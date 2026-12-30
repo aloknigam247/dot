@@ -15,26 +15,29 @@ static QString cacheFilePath() {
 }
 
 SessionCache SessionCache::load() {
-    SessionCache c;
-    QFile f(cacheFilePath());
-    if(!f.open(QIODevice::ReadOnly)) return c;
-    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-    if(!doc.isObject()) return c;
-    const QJsonObject obj = doc.object();
-    c.guifont = obj.value(QStringLiteral("guifont")).toString();
-    c.cols = obj.value(QStringLiteral("cols")).toInt(0);
-    c.rows = obj.value(QStringLiteral("rows")).toInt(0);
-    return c;
+    SessionCache cache;
+    QFile file(cacheFilePath());
+    if(!file.open(QIODevice::ReadOnly)) return cache;
+
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
+    if(!document.isObject()) return cache;
+
+    const QJsonObject settings = document.object();
+    cache.guifont = settings.value(QStringLiteral("guifont")).toString();
+    cache.cols = settings.value(QStringLiteral("cols")).toInt(0);
+    cache.rows = settings.value(QStringLiteral("rows")).toInt(0);
+    return cache;
 }
 
 void SessionCache::save(const SessionCache &cache) {
-    QJsonObject obj;
-    obj[QStringLiteral("guifont")] = cache.guifont;
-    obj[QStringLiteral("cols")] = cache.cols;
-    obj[QStringLiteral("rows")] = cache.rows;
-    QFile f(cacheFilePath());
-    if(!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return;
-    f.write(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+    QJsonObject settings;
+    settings[QStringLiteral("guifont")] = cache.guifont;
+    settings[QStringLiteral("cols")] = cache.cols;
+    settings[QStringLiteral("rows")] = cache.rows;
+
+    QFile file(cacheFilePath());
+    if(!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) return;
+    file.write(QJsonDocument(settings).toJson(QJsonDocument::Compact));
 }
 
 } // namespace dot

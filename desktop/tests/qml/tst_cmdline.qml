@@ -307,6 +307,7 @@ TestCase {
         $cmdlineFixture.setOverlayColors("#123456", "#987654")
         $cmdlineFixture.defineHighlight(11, {reverse: true, undercurl: true})
         $cmdlineFixture.defineHighlight(12, {foreground: 0xff0123, reverse: true})
+
         $cmdlineFixture.showBlock([[chunk("<&", 11), chunk("  "), chunk("Q", 12)]])
         tryCompare(p, "visible", true)
         compare(p.activeRow, null)
@@ -322,6 +323,7 @@ TestCase {
         compare(space.foreground, "#123456")
         compare(space.background, "#987654")
         compare($cmdlineFixture.renderedAt(row, 4).background, "#ff0123")
+
         $cmdlineFixture.appendBlock([chunk("next")])
         compare(blockRows(p).length, 2)
         compare(blockRows(p)[0], row)
@@ -330,15 +332,16 @@ TestCase {
         const edit = findChild(p, "commandLayout")
         compare(edit.getText(0, edit.length), "/a<b>  &")
         compare(p.chunkStyles[1].background, "#987654")
-        const rev = p.styleRevision
+
+        const revision = p.styleRevision
         $cmdlineFixture.defineHighlight(12, {foreground: 0xabcdef})
         $cmdlineFixture.defineHighlight(12, {foreground: 0xabcdef, bold: true, italic: true,
                                              strikethrough: true, underline: true})
-        compare(p.styleRevision, rev)
+        compare(p.styleRevision, revision)
         $cmdlineFixture.emitFlush()
-        compare(p.styleRevision, rev + 1)
+        compare(p.styleRevision, revision + 1)
         $cmdlineFixture.emitFlush()
-        compare(p.styleRevision, rev + 1)
+        compare(p.styleRevision, revision + 1)
         compare(blockRows(p)[0], row)
         compare($cmdlineFixture.renderedAt(row, 4).foreground, "#abcdef")
         const styled = $cmdlineFixture.renderedAt(edit, 1)
@@ -346,10 +349,11 @@ TestCase {
         verify(styled.bold && styled.italic && styled.strikeout && styled.underline)
         const plain = $cmdlineFixture.renderedAt(edit, 2)
         verify(!plain.bold && !plain.italic && !plain.strikeout && !plain.underline)
+
         p.paneVisible = false
         $cmdlineFixture.defineHighlight(12, {background: 0x455667})
         $cmdlineFixture.emitFlush()
-        compare(p.styleRevision, rev + 1)
+        compare(p.styleRevision, revision + 1)
         p.paneVisible = true
         compare(p.chunkStyles[0].background, "#455667")
         $cmdlineFixture.hideBlock()
@@ -358,11 +362,11 @@ TestCase {
 
     function test_wrapped_caret_and_overflow() {
         const p = make()
-        const a = "x".repeat(12)
-        const b = "y".repeat(20)
-        const c = "z".repeat(12)
+        const firstChunk = "x".repeat(12)
+        const middleChunk = "y".repeat(20)
+        const lastChunk = "z".repeat(12)
         p.paneBounds = Qt.rect(8, 24, 28 * p.metrics.cellWidth, 240)
-        $cmdlineFixture.showCmdline(1, ":", "", [chunk(a), chunk(b), chunk(c)], 32, 0)
+        $cmdlineFixture.showCmdline(1, ":", "", [chunk(firstChunk), chunk(middleChunk), chunk(lastChunk)], 32, 0)
         const edit = findChild(p, "commandLayout")
         const field = findChild(p, "commandField")
         tryVerify(() => p.caretRect.y > 0)
@@ -370,11 +374,13 @@ TestCase {
         checkCaret(p, 33)
         compare(edit.positionToRectangle(13).y, 0)
         verify(edit.lineCount > 1)
+
         const oldY = p.caretRect.y
         p.paneBounds = Qt.rect(8, 24, 15 * p.metrics.cellWidth, 240)
         tryVerify(() => p.caretRect.y > oldY)
         compare(p.caretRect, edit.positionToRectangle(33))
         checkCaret(p, 33)
+
         const narrowerY = p.caretRect.y
         p.metrics.grid.fontSize *= 1.5
         tryVerify(() => p.caretRect.y > narrowerY)
@@ -394,6 +400,7 @@ TestCase {
         verify(rendered[199].mapToItem(area, 0, rendered[199].height).y <= area.height)
         verify(area.clip)
         verify(field.y >= 0 && field.y + field.height <= p.height)
+
         $cmdlineFixture.hideBlock()
         show("a".repeat(5000), 5000)
         tryVerify(() => edit.positionToRectangle(5001).y > p.height)

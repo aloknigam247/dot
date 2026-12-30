@@ -113,12 +113,12 @@ void ImageModel::create(QByteArray png, const ImageOptions &options, CreateCallb
         return;
     }
 
-    const auto required = inspect(png);
-    if(!required) {
-        callback(std::unexpected(required.error()));
+    const auto requiredBytes = inspect(png);
+    if(!requiredBytes) {
+        callback(std::unexpected(requiredBytes.error()));
         return;
     }
-    if(*required > kMaxCacheBytes - m_cachedBytes) {
+    if(*requiredBytes > kMaxCacheBytes - m_cachedBytes) {
         callback(std::unexpected(
             QStringLiteral("The decoded image cache is full (%1 bytes)").arg(kMaxCacheBytes)));
         return;
@@ -130,7 +130,7 @@ void ImageModel::create(QByteArray png, const ImageOptions &options, CreateCallb
     image.position = QPointF(options.col.value_or(1) - 1, options.row.value_or(1) - 1);
     m_images.insert(id, image);
     m_pendingDecode = PendingDecode{ std::move(callback), id };
-    m_reservedBytes = *required;
+    m_reservedBytes = *requiredBytes;
 
     m_pool.start([this, generation, id, png = std::move(png)] {
         QElapsedTimer timer;
@@ -152,6 +152,7 @@ void ImageModel::finishDecode(quint64 generation, quint32 id, std::expected<QIma
     const CreateCallback callback = std::move(m_pendingDecode->callback);
     m_pendingDecode.reset();
     m_reservedBytes = 0;
+
     const auto it = m_images.find(id);
     if(!result) {
         m_images.erase(it);
@@ -170,6 +171,7 @@ void ImageModel::finishDecode(quint64 generation, quint32 id, std::expected<QIma
     if(qEnvironmentVariableIntValue("DOT_PROFILE_PAINT") != 0) {
         qDebug("dot image decode: %lld us (%lld bytes cached)", elapsedNs / 1000, m_cachedBytes);
     }
+
     callback(id);
     if(guard) emit changed();
 }
@@ -193,6 +195,7 @@ std::expected<quint32, QString> ImageModel::update(quint32 id, const ImageOption
     if(merged == it->options && position == it->position && !it->clip && !it->scrollRegion) {
         return id;
     }
+
     it->options = merged;
     it->position = position;
     it->clip.reset();
@@ -220,9 +223,11 @@ bool ImageModel::remove(quint32 id) {
     const QPointer<ImageModel> guard(this);
     const auto it = m_images.find(id);
     if(it == m_images.end()) return false;
+
     if(m_pendingDecode && m_pendingDecode->id == id) callback = cancelDecode();
     m_cachedBytes -= it->pixels.sizeInBytes();
     m_images.erase(it);
+
     if(callback) callback(std::unexpected(QStringLiteral("Image creation was cancelled")));
     if(guard) emit changed();
     return true;
@@ -232,9 +237,11 @@ bool ImageModel::removeAll() {
     const QPointer<ImageModel> guard(this);
     const bool found = !m_images.isEmpty();
     const CreateCallback callback = cancelDecode();
+
     m_images.clear();
     m_cachedBytes = 0;
     m_scrolls.clear();
+
     if(callback) callback(std::unexpected(QStringLiteral("Image creation was cancelled")));
     if(guard && found) emit changed();
     return found;
@@ -281,12 +288,14 @@ void ImageModel::flush() {
         m_gridSize = *m_pendingGridSize;
         m_pendingGridSize.reset();
     }
+
     for(const Scroll &operation: m_scrolls) {
         for(auto it = m_images.begin(); it != m_images.end(); ++it) {
             dirty = scroll(it.value(), operation) || dirty;
         }
     }
     m_scrolls.clear();
+
     if(dirty) emit changed();
 }
 

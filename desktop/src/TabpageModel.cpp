@@ -63,6 +63,7 @@ std::expected<void, QString> TabpageModel::apply(const TablineUpdate &update) {
         m_rows.removeAt(row);
         endRemoveRows();
     }
+
     // Rows before i already match the update, and every remaining row is still in the update, so
     // each existing tab is found at or after i and only ever moves up.
     for(qsizetype i = 0; i < update.tabs.size(); ++i) {
@@ -71,18 +72,21 @@ std::expected<void, QString> TabpageModel::apply(const TablineUpdate &update) {
         const auto found =
             std::find_if(m_rows.cbegin() + i, m_rows.cend(),
                          [&entry](const TabpageEntry &row) { return row.handle == entry.handle; });
+
         if(found == m_rows.cend()) {
             beginInsertRows({}, target, target);
             m_rows.insert(i, entry);
             endInsertRows();
             continue;
         }
+
         const auto from = static_cast<int>(std::distance(m_rows.cbegin(), found));
         if(from != target) {
             beginMoveRows({}, from, from, {}, target);
             m_rows.move(from, i);
             endMoveRows();
         }
+
         TabpageEntry &row = m_rows[i];
         QList<int> roles;
         if((row.handle.id == previousCurrent) != (entry.handle.id == m_currentHandle))
@@ -91,6 +95,7 @@ std::expected<void, QString> TabpageModel::apply(const TablineUpdate &update) {
         row = entry;
         if(!roles.isEmpty()) emit dataChanged(index(target), index(target), roles);
     }
+
     if(m_currentHandle != previousCurrent) emit currentHandleChanged();
     if(m_pending && !containsHandle(m_rows, m_pending->handle))
         cancelSelection(QStringLiteral("Tabpage closed"));
@@ -105,11 +110,13 @@ std::optional<PendingSelection> TabpageModel::beginSelection(qint64 handle) {
         emit selectionFinished(handle, false, QStringLiteral("Unknown tabpage"));
         return std::nullopt;
     }
+
     const TabpageHandle target = found->handle;
     const bool wasPending = m_pending.has_value();
     if(wasPending)
         emit selectionFinished(m_pending->handle.id, false,
                                QStringLiteral("Superseded by a newer selection"));
+
     m_pending = PendingSelection{ ++m_selectionGeneration, target };
     if(!wasPending) emit selectionPendingChanged();
     return m_pending;
@@ -120,6 +127,7 @@ void TabpageModel::cancelSelection(const QString &reason) {
     const qint64 id = m_pending->handle.id;
     m_pending.reset();
     emit selectionPendingChanged();
+
     if(m_selectionError != reason) {
         m_selectionError = reason;
         emit selectionErrorChanged();
@@ -133,6 +141,7 @@ void TabpageModel::finishSelection(quint64 generation, const std::expected<void,
         cancelSelection(result.error());
         return;
     }
+
     const qint64 id = m_pending->handle.id;
     m_pending.reset();
     emit selectionPendingChanged();

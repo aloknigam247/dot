@@ -16,6 +16,7 @@ fn main() {
     let log = PathBuf::from(std::env::var_os("DOT_FAKE_CLI_LOG").expect("fake CLI log path"));
     let exe = std::env::current_exe().unwrap();
     let scenario = std::fs::read_to_string(scenario_path(&exe)).unwrap_or_default();
+
     let mut fake = Fake {
         connected: false,
         event_count: 0,
@@ -38,10 +39,12 @@ fn main() {
     if fake.scenario == "exit" {
         fake.exit();
     }
+
     let mut stdin = BufReader::new(std::io::stdin());
     while let Some(message) = read_frame(&mut stdin) {
         fake.handle(&message);
     }
+
     // Only the version probe skips connect, so this outlives the probe unless the bridge stops its process tree.
     if fake.scenario == "protocol3_linger" && !fake.connected {
         thread::sleep(LINGER);
@@ -50,7 +53,8 @@ fn main() {
 }
 
 fn read_frame(reader: &mut impl BufRead) -> Option<Value> {
-    let mut length = None;
+    let mut content_length = None;
+
     loop {
         let mut header = String::new();
         if reader.read_line(&mut header).ok()? == 0 {
@@ -61,10 +65,11 @@ fn read_frame(reader: &mut impl BufRead) -> Option<Value> {
             break;
         }
         if let Some(value) = header.strip_prefix("Content-Length:") {
-            length = value.trim().parse::<usize>().ok();
+            content_length = value.trim().parse::<usize>().ok();
         }
     }
-    let mut body = vec![0; length?];
+
+    let mut body = vec![0; content_length?];
     reader.read_exact(&mut body).ok()?;
     serde_json::from_slice(&body).ok()
 }
@@ -182,15 +187,18 @@ impl Fake {
         };
         let id = &message["id"];
         let params = &message["params"];
+
         self.record(json!({"event": "rpc", "method": method, "params": params, "pid": std::process::id()}));
         self.connected |= method == "connect";
-        let hung = self
+
+        let hang_method = self
             .scenario
             .strip_prefix("hang:")
-            .is_some_and(|methods| methods.split(',').any(|hung| hung == method));
-        if id.is_null() || self.scenario == "hang" || hung {
+            .is_some_and(|methods| methods.split(',').any(|name| name == method));
+        if id.is_null() || self.scenario == "hang" || hang_method {
             return;
         }
+
         match method {
             "auth.getStatus" if self.scenario == "auth_error" => self.reply_error(id, -32603, "auth unavailable"),
             "auth.getStatus" if self.scenario == "signed_out" => self.reply(id, json!({"isAuthenticated": false})),
@@ -260,6 +268,7 @@ impl Fake {
         self.message_count += 1;
         let message_id = format!("msg-{}", self.message_count);
         let accepted = json!({"messageId": message_id});
+
         match prompt {
             "autopilot" => {
                 self.reply(id, accepted);

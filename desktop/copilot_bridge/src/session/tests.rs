@@ -18,6 +18,7 @@ fn terminal_evidence_sets_outcome_and_boundary() {
     let invalid_idle = event("session.idle", json!({"aborted": "yes"}));
     let stop = |reason, id| event("session.autopilot_stopped", json!({"reason": reason, "requestId": id}));
     let user = event("user.message", json!({"messageId": "id"}));
+
     let cases = [
         (vec![user.clone(), abort.clone(), idle.clone()], Aborted, true),
         (
@@ -96,14 +97,17 @@ fn terminal_evidence_sets_outcome_and_boundary() {
         (vec![error(json!({})), stop("task_complete", "id")], Failed, false),
         (vec![abort, user, idle], Completed, true),
     ];
+
     for (events, expected, reusable) in cases {
         let mut turn = ActiveTurn::new("request".into());
         turn.sdk_id = Some("id".into());
+
         for event in &events {
-            if let Some(evidence) = evidence(event) {
+            if let Some(evidence) = turn_evidence(event) {
                 turn.observe(evidence);
             }
         }
+
         assert!(
             matches!(turn.state, TurnState::Ended { outcome, boundary_proven }
                 if outcome == expected && boundary_proven == reusable),
@@ -125,7 +129,8 @@ fn malformed_correlation_id_fails_active_turn_without_proving_boundary() {
             let mut turn = ActiveTurn::new("request".into());
             turn.sdk_id = Some("id".into());
             turn.observe(Evidence::Started("id".into()));
-            turn.observe(evidence(&malformed).unwrap());
+            turn.observe(turn_evidence(&malformed).unwrap());
+
             assert!(
                 matches!(
                     turn.state,
@@ -146,25 +151,27 @@ fn non_policy_warning_is_not_turn_evidence() {
         "session.warning",
         json!({"warningType": "truncation", "originatingMessageId": "id"}),
     );
-    assert!(evidence(&warning).is_none());
+    assert!(turn_evidence(&warning).is_none());
 }
 
 #[test]
 fn another_turns_start_does_not_end_active_turn() {
     let mut turn = ActiveTurn::new("request".into());
     turn.sdk_id = Some("id".into());
+
     for event in [
         event("user.message", json!({"messageId": "other"})),
         event("session.idle", json!({})),
     ] {
-        turn.observe(evidence(&event).unwrap());
+        turn.observe(turn_evidence(&event).unwrap());
     }
     assert!(matches!(turn.state, TurnState::Running));
+
     for event in [
         event("user.message", json!({"messageId": "id"})),
         event("session.idle", json!({})),
     ] {
-        turn.observe(evidence(&event).unwrap());
+        turn.observe(turn_evidence(&event).unwrap());
     }
     assert!(matches!(
         turn.state,
@@ -268,7 +275,7 @@ fn abort_precedes_error_at_autopilot_stop() {
             json!({"reason": "task_complete", "requestId": "id"}),
         ),
     ] {
-        turn.observe(evidence(&event).unwrap());
+        turn.observe(turn_evidence(&event).unwrap());
     }
     assert!(matches!(
         turn.state,

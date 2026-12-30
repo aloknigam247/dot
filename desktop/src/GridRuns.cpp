@@ -18,32 +18,33 @@ bool isPuaChar(QChar c) {
 // only — because this runs on every frame in the redraw path.
 static void collectPills(const GridModel &grid, const HighlightTable &hl, int gridId, int rows,
                          int cols, QVector<PillSpan> &out) {
-    for(int r = 0; r < rows; ++r) {
-        int c = 0;
-        while(c < cols) {
-            const Cell &cell = grid.cell(gridId, r, c);
+    for(int row = 0; row < rows; ++row) {
+        int column = 0;
+        while(column < cols) {
+            const Cell &cell = grid.cell(gridId, row, column);
             if(!hl.isRounded(cell.hlId)) {
-                ++c;
+                ++column;
                 continue;
             }
 
-            const int c0 = c;
+            const int start = column;
             const int spanHl = cell.hlId;
             const QColor spanBg = hl.resolved(spanHl).bg;
-            while(c < cols && hl.isRounded(grid.cell(gridId, r, c).hlId) &&
-                  hl.resolved(grid.cell(gridId, r, c).hlId).bg == spanBg)
-                ++c;
+            while(column < cols && hl.isRounded(grid.cell(gridId, row, column).hlId) &&
+                  hl.resolved(grid.cell(gridId, row, column).hlId).bg == spanBg)
+                ++column;
 
-            QColor backBg;
-            if(c0 > 0) {
-                const int leftHl = grid.cell(gridId, r, c0 - 1).hlId;
-                if(!hl.isRounded(leftHl)) backBg = hl.resolved(leftHl).bg;
+            QColor surroundingBg;
+            if(start > 0) {
+                const int leftHl = grid.cell(gridId, row, start - 1).hlId;
+                if(!hl.isRounded(leftHl)) surroundingBg = hl.resolved(leftHl).bg;
             }
-            if(!backBg.isValid() && c < cols) {
-                const int rightHl = grid.cell(gridId, r, c).hlId;
-                if(!hl.isRounded(rightHl)) backBg = hl.resolved(rightHl).bg;
+            if(!surroundingBg.isValid() && column < cols) {
+                const int rightHl = grid.cell(gridId, row, column).hlId;
+                if(!hl.isRounded(rightHl)) surroundingBg = hl.resolved(rightHl).bg;
             }
-            out.push_back({ r, c0, c, spanHl, backBg });
+
+            out.push_back({ row, start, column, spanHl, surroundingBg });
         }
     }
 }
@@ -53,16 +54,16 @@ static void collectPills(const GridModel &grid, const HighlightTable &hl, int gr
 // draw call. Double-width right halves are absorbed without breaking the run.
 static void collectPuaClusters(const GridModel &grid, int gridId, int row, int cols,
                                QVector<PuaCluster> &out) {
-    int c = 0;
-    while(c < cols) {
-        const Cell &cell = grid.cell(gridId, row, c);
+    int start = 0;
+    while(start < cols) {
+        const Cell &cell = grid.cell(gridId, row, start);
         if(cell.doubleWidth || cell.text.isEmpty() || !isPuaChar(cell.text[0])) {
-            ++c;
+            ++start;
             continue;
         }
 
         const int clusterHl = cell.hlId;
-        int end = c + 1;
+        int end = start + 1;
         while(end < cols) {
             const Cell &next = grid.cell(gridId, row, end);
             if(next.doubleWidth) {
@@ -73,8 +74,9 @@ static void collectPuaClusters(const GridModel &grid, int gridId, int row, int c
             if(next.text.isEmpty() || !isPuaChar(next.text[0])) break;
             ++end;
         }
-        out.push_back({ row, c, end, clusterHl });
-        c = end;
+
+        out.push_back({ row, start, end, clusterHl });
+        start = end;
     }
 }
 
@@ -92,37 +94,37 @@ GridRuns buildGridRuns(const GridModel &grid, const HighlightTable &hl, int grid
     // case (a handful of runs per row) allocation-free after the first row.
     out.runs.reserve(static_cast<qsizetype>(rows) * 4);
 
-    for(int r = 0; r < rows; ++r) {
+    for(int row = 0; row < rows; ++row) {
         // Set while building this row's runs, so the cluster scan is skipped
         // entirely on PUA-free rows — the common case in code buffers.
         bool rowHasPua = false;
 
-        int c = 0;
-        while(c < cols) {
-            const int runHl = grid.cell(gridId, r, c).hlId;
-            int runEnd = c + 1;
-            while(runEnd < cols && grid.cell(gridId, r, runEnd).hlId == runHl) ++runEnd;
+        int runStart = 0;
+        while(runStart < cols) {
+            const int runHl = grid.cell(gridId, row, runStart).hlId;
+            int runEnd = runStart + 1;
+            while(runEnd < cols && grid.cell(gridId, row, runEnd).hlId == runHl) ++runEnd;
 
-            const HlAttr a = hl.resolved(runHl);
-
+            const HlAttr attributes = hl.resolved(runHl);
             CellRun run;
-            run.row = r;
-            run.c0 = c;
+            run.row = row;
+            run.c0 = runStart;
             run.c1 = runEnd;
             run.hlId = runHl;
-            run.bg = a.bg;
-            run.fg = a.fg;
-            run.sp = a.sp;
-            run.bold = a.bold;
-            run.italic = a.italic;
-            run.strikethrough = a.strikethrough;
-            run.underline = a.underline;
-            run.undercurl = a.undercurl;
-            run.fillBg = a.bg != defaultBg && !hl.isRounded(runHl);
 
-            run.text.reserve(runEnd - c);
-            for(int cc = c; cc < runEnd; ++cc) {
-                const Cell &cell = grid.cell(gridId, r, cc);
+            run.bg = attributes.bg;
+            run.fg = attributes.fg;
+            run.sp = attributes.sp;
+            run.bold = attributes.bold;
+            run.italic = attributes.italic;
+            run.strikethrough = attributes.strikethrough;
+            run.underline = attributes.underline;
+            run.undercurl = attributes.undercurl;
+            run.fillBg = attributes.bg != defaultBg && !hl.isRounded(runHl);
+
+            run.text.reserve(runEnd - runStart);
+            for(int column = runStart; column < runEnd; ++column) {
+                const Cell &cell = grid.cell(gridId, row, column);
                 // Right-half markers of double-width glyphs contribute no glyph
                 // of their own; the left cell's glyph already spans both columns.
                 if(cell.doubleWidth) continue;
@@ -147,10 +149,10 @@ GridRuns buildGridRuns(const GridModel &grid, const HighlightTable &hl, int grid
             }
 
             out.runs.push_back(std::move(run));
-            c = runEnd;
+            runStart = runEnd;
         }
 
-        if(rowHasPua) collectPuaClusters(grid, gridId, r, cols, out.puaClusters);
+        if(rowHasPua) collectPuaClusters(grid, gridId, row, cols, out.puaClusters);
     }
 
     return out;

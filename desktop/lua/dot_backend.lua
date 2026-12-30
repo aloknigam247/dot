@@ -12,7 +12,7 @@ end
 assert(channel, "The dot RPC channel was not found")
 
 local colors = {}
-local pending = false
+local refresh_pending = false
 local role_links = {
   Accent = { "Statement" },
   Changed = { "Changed" },
@@ -28,8 +28,8 @@ local role_links = {
   Text = { "Normal" },
   Warning = { "WarningMsg" },
 }
-local entered = vim.v.vim_did_enter ~= 0
-local group = vim.api.nvim_create_augroup("DotColors", { clear = true })
+local vim_entered = vim.v.vim_did_enter ~= 0
+local color_group = vim.api.nvim_create_augroup("DotColors", { clear = true })
 package.loaded["dot.colors"] = colors
 
 local function current()
@@ -38,17 +38,19 @@ end
 
 function colors.refresh(request_generation)
   assert(current() and request_generation == generation, "Stale dot color request")
+
   local roles = {}
   for role in pairs(role_links) do
     local name = "Dot" .. role
-    local attr = vim.api.nvim_get_hl(0, { create = false, link = false, name = name })
+    local highlight = vim.api.nvim_get_hl(0, { create = false, link = false, name = name })
     roles[name] = {
-      bg = attr.bg or vim.NIL,
+      bg = highlight.bg or vim.NIL,
       exists = vim.fn.hlexists(name) == 1,
-      fg = attr.fg or vim.NIL,
-      reverse = attr.reverse or false,
+      fg = highlight.fg or vim.NIL,
+      reverse = highlight.reverse or false,
     }
   end
+
   vim.rpcnotify(channel, "dot_colors", generation, { background = vim.o.background, roles = roles })
   -- A no-op redraw emits no flush, leaving the snapshot unpublished.
   vim.cmd("redraw!")
@@ -59,40 +61,45 @@ local function link_target(candidates)
   if #candidates == 1 then
     return candidates[1]
   end
+
   local preferred = vim.api.nvim_get_hl(0, { create = false, link = true, name = candidates[1] })
   return next(preferred) and candidates[1] or candidates[2]
 end
 
 local function schedule_colors()
-  if not entered or pending then
+  if not vim_entered or refresh_pending then
     return
   end
-  pending = true
+
+  refresh_pending = true
   vim.schedule(function()
     if not current() then
       return
     end
-    pending = false
+    refresh_pending = false
+
     for role, candidates in pairs(role_links) do
-      local default = "DotDefault" .. role
-      vim.api.nvim_set_hl(0, default, { link = link_target(candidates) })
-      vim.api.nvim_set_hl(0, "Dot" .. role, { default = true, link = default })
+      local default_group = "DotDefault" .. role
+      vim.api.nvim_set_hl(0, default_group, { link = link_target(candidates) })
+      vim.api.nvim_set_hl(0, "Dot" .. role, { default = true, link = default_group })
     end
+
     colors.refresh(generation)
   end)
 end
 
-vim.api.nvim_create_autocmd("ColorScheme", { callback = schedule_colors, group = group })
-vim.api.nvim_create_autocmd("OptionSet", { callback = schedule_colors, group = group, pattern = "background" })
-if entered then
+vim.api.nvim_create_autocmd("ColorScheme", { callback = schedule_colors, group = color_group })
+vim.api.nvim_create_autocmd("OptionSet", { callback = schedule_colors, group = color_group, pattern = "background" })
+
+if vim_entered then
   schedule_colors()
 else
   vim.api.nvim_create_autocmd("VimEnter", {
     callback = function()
-      entered = true
+      vim_entered = true
       schedule_colors()
     end,
-    group = group,
+    group = color_group,
     once = true,
   })
 end

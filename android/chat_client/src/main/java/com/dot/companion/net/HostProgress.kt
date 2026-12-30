@@ -44,11 +44,15 @@ object Redaction {
     private val userInfo = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*://)?[^/@?#\\s]*@")
 
     fun endpoint(value: String): String {
-        val bare = value.trim().replaceFirst(userInfo, "$1").substringBefore('#')
-        val query = bare.substringAfter('?', missingDelimiterValue = "")
-        if (query.isEmpty()) return bare.substringBefore('?')
-        val redacted = query.split('&').joinToString("&") { if ('=' in it) it.substringBefore('=') + "=***" else it }
-        return bare.substringBefore('?') + "?" + redacted
+        val withoutUserInfo = value.trim().replaceFirst(userInfo, "$1").substringBefore('#')
+        val query = withoutUserInfo.substringAfter('?', missingDelimiterValue = "")
+        if (query.isEmpty()) return withoutUserInfo.substringBefore('?')
+
+        val redactedQuery =
+            query.split('&').joinToString("&") { parameter ->
+                if ('=' in parameter) parameter.substringBefore('=') + "=***" else parameter
+            }
+        return withoutUserInfo.substringBefore('?') + "?" + redactedQuery
     }
 
     // Even transport exception messages may contain response headers or secret-bearing payloads.

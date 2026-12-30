@@ -23,8 +23,9 @@ struct FakeArgv {
     explicit FakeArgv(const QStringList &tokens) {
         storage.reserve(tokens.size());
         ptrs.reserve(tokens.size());
-        for(const QString &t: tokens) {
-            storage.push_back(t.toLocal8Bit().toStdString());
+
+        for(const QString &token: tokens) {
+            storage.push_back(token.toLocal8Bit().toStdString());
             ptrs.push_back(storage.back().data());
         }
     }
@@ -186,9 +187,11 @@ private slots:
         FakeArgv av{ { QStringLiteral("dot"),
                        QStringLiteral("--dot-rounded_highlights=NormalFloat,FloatBorder"),
                        QStringLiteral("--dot-unknown=value"), QStringLiteral("foo.txt") } };
+
         const auto parsed = parseArgv(av.argc(), av.argv());
         QStringList forwarded = parsed.editorArgs;
         ConfigCliReader::extract(forwarded, cfg);
+
         const QStringList expected{ QStringLiteral("NormalFloat"), QStringLiteral("FloatBorder") };
         QCOMPARE(cfg.value(QStringLiteral("rounded_highlights")).toStringList(), expected);
         QCOMPARE(forwarded, QStringList{ QStringLiteral("foo.txt") });
@@ -203,9 +206,11 @@ private slots:
         cfg.registerOption(QStringLiteral("padding"), ConfigType::Int, 0);
         FakeArgv av{ { QStringLiteral("dot"), QStringLiteral("--previous-app-padding=9"),
                        QStringLiteral("foo.txt") } };
+
         const auto parsed = parseArgv(av.argc(), av.argv());
         QStringList forwarded = parsed.editorArgs;
         ConfigCliReader::extract(forwarded, cfg);
+
         const QStringList expected{ QStringLiteral("--previous-app-padding=9"),
                                     QStringLiteral("foo.txt") };
         QCOMPARE(forwarded, expected);

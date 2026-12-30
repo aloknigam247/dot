@@ -36,7 +36,7 @@ import com.dot.companion.net.ConnectionState
 @Composable
 fun ChatScreen(vm: ChatViewModel, onEndpointSaved: (String) -> Unit, modifier: Modifier = Modifier) {
     val messages by vm.messages.collectAsStateWithLifecycle()
-    val state by vm.connectionState.collectAsStateWithLifecycle()
+    val connectionState by vm.connectionState.collectAsStateWithLifecycle()
     val endpoint by vm.endpoint.collectAsStateWithLifecycle()
     val sessions by vm.sessions.collectAsStateWithLifecycle()
     val selectedSession by vm.selectedSession.collectAsStateWithLifecycle()
@@ -48,12 +48,12 @@ fun ChatScreen(vm: ChatViewModel, onEndpointSaved: (String) -> Unit, modifier: M
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
     }
 
-    val choosing = state == ConnectionState.Connected && selectedSession == null && sessions.isNotEmpty()
+    val showPicker = connectionState == ConnectionState.Connected && selectedSession == null && sessions.isNotEmpty()
 
     Column(modifier = modifier.fillMaxSize().padding(12.dp)) {
         EndpointBar(
             endpoint = endpoint,
-            state = state,
+            state = connectionState,
             onEndpointChange = vm::setEndpoint,
             onConnect = {
                 onEndpointSaved(endpoint)
@@ -61,7 +61,7 @@ fun ChatScreen(vm: ChatViewModel, onEndpointSaved: (String) -> Unit, modifier: M
             },
         )
 
-        if (choosing) {
+        if (showPicker) {
             SessionPicker(
                 sessions = sessions,
                 onSelect = vm::selectSession,
@@ -93,6 +93,7 @@ fun ChatScreen(vm: ChatViewModel, onEndpointSaved: (String) -> Unit, modifier: M
                     singleLine = true,
                     placeholder = { Text("Message") },
                 )
+
                 Button(
                     onClick = {
                         vm.send(draft)
@@ -113,6 +114,7 @@ private fun SessionPicker(sessions: List<SessionInfo>, onSelect: (SessionInfo) -
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(bottom = 4.dp),
         )
+
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(sessions, key = { "${it.hostId}|${it.resource}" }) { session ->
                 OutlinedButton(
@@ -152,12 +154,14 @@ private fun EndpointBar(
                 label = { Text("AHP server") },
                 placeholder = { Text("host:port") },
             )
+
             OutlinedButton(
                 onClick = onConnect,
                 enabled = endpoint.isNotBlank(),
                 modifier = Modifier.padding(start = 8.dp),
             ) { Text("Connect") }
         }
+
         Text(
             text = "Status: ${state.name}",
             style = MaterialTheme.typography.labelMedium,
@@ -175,6 +179,7 @@ private fun MessageBubble(msg: UiMessage) {
             msg.kind == "message" -> "assistant"
             else -> msg.kind
         }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors =

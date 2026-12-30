@@ -166,10 +166,13 @@ impl BridgeMessage {
 pub fn parse_request(line: &[u8]) -> Result<ControlRequest, BridgeMessage> {
     let value: serde_json::Value = serde_json::from_slice(line)
         .map_err(|error| BridgeMessage::error(ErrorKind::InvalidRequest, format!("invalid JSON: {error}")))?;
+
+    // Keep the ID for the error reply even if the rest of the request is invalid.
     let request_id = value
         .get("request_id")
         .and_then(serde_json::Value::as_str)
         .map(str::to_owned);
+
     serde_json::from_value(value).map_err(|error| BridgeMessage::Error {
         candidates: None,
         kind: ErrorKind::InvalidRequest,
@@ -191,6 +194,7 @@ impl<W: AsyncWrite + Unpin> Output<W> {
     pub async fn emit(&mut self, message: &BridgeMessage) -> std::io::Result<()> {
         let mut line = serde_json::to_string(message)?;
         line.push('\n');
+
         self.writer.write_all(line.as_bytes()).await?;
         self.writer.flush().await
     }

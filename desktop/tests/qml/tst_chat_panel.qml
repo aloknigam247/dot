@@ -43,11 +43,13 @@ TestCase {
     function makeMain() {
         const main = createTemporaryObject(mainComp, null)
         verify(main !== null)
+
         const panel = findChild(main, "chatPanel")
         const shell = findChild(main, "shell")
         const toggle = findChild(main, "chatToggle")
         verify(panel !== null && shell !== null && toggle !== null)
         verify(shell.metrics !== null && shell.metrics.grid !== null)
+
         return {
             grid: shell.metrics.grid,
             handle: findChild(main, "chatResizeHandle"),
@@ -94,59 +96,66 @@ TestCase {
     }
 
     function test_chat_allocation_boundaries() {
-        const m = make().metrics
-        const emin = m.editorMinimumExtent
-        const lo = m.chatMinimumAllocation
-        const pair = m.pairMinimumWidth
-        compare(m.preferredChatAllocation, 360)
-        for (const width of [pair - 1, pair, pair + 1, 1200]) {
-            const hi = width - emin
-            for (const p of [lo - 1, lo, lo + 1, hi - 1, hi, hi + 1, 360]) {
-                m.preferredChatAllocation = p
-                const expected = width < pair ? 0 : p < lo ? lo : p > hi ? hi : p
-                compare(m.chatAllocation(width, true), expected, `width ${width} preference ${p}`)
-                compare(m.chatAllocation(width, false), 0)
+        const metrics = make().metrics
+        const minEditor = metrics.editorMinimumExtent
+        const minChat = metrics.chatMinimumAllocation
+        const minPair = metrics.pairMinimumWidth
+        compare(metrics.preferredChatAllocation, 360)
+
+        for (const width of [minPair - 1, minPair, minPair + 1, 1200]) {
+            const maxChat = width - minEditor
+            for (const preferred of [minChat - 1, minChat, minChat + 1, maxChat - 1, maxChat, maxChat + 1, 360]) {
+                metrics.preferredChatAllocation = preferred
+                const expected = width < minPair ? 0 : preferred < minChat ? minChat
+                                 : preferred > maxChat ? maxChat : preferred
+                compare(metrics.chatAllocation(width, true), expected, `width ${width} preference ${preferred}`)
+                compare(metrics.chatAllocation(width, false), 0)
             }
         }
-        for (const p of [lo - 1, lo, lo + 1, 360, 1000]) {
-            m.preferredChatAllocation = p
-            const chat = Math.max(p, lo)
-            for (const extent of [emin - 1, emin, emin + 1, m.editorExtent(40)]) {
-                compare(m.windowWidthForPaneExtent(extent, false), extent)
-                const width = Math.max(extent, emin) + chat
-                compare(m.windowWidthForPaneExtent(extent, true), width)
-                if (extent >= emin)
-                    compare(width - m.chatAllocation(width, true), extent)
+
+        for (const preferred of [minChat - 1, minChat, minChat + 1, 360, 1000]) {
+            metrics.preferredChatAllocation = preferred
+            const chat = Math.max(preferred, minChat)
+            for (const extent of [minEditor - 1, minEditor, minEditor + 1, metrics.editorExtent(40)]) {
+                compare(metrics.windowWidthForPaneExtent(extent, false), extent)
+                const width = Math.max(extent, minEditor) + chat
+                compare(metrics.windowWidthForPaneExtent(extent, true), width)
+                if (extent >= minEditor)
+                    compare(width - metrics.chatAllocation(width, true), extent)
             }
-            for (let c = 1; c < 12; ++c) {
-                const size = m.windowSizeForGrid(c, 3, true)
-                compare(size.width, emin + chat)
-                compare(m.cellsForWindow(size.width, size.height, true).width, 12)
+
+            for (let cols = 1; cols < 12; ++cols) {
+                const size = metrics.windowSizeForGrid(cols, 3, true)
+                compare(size.width, minEditor + chat)
+                compare(metrics.cellsForWindow(size.width, size.height, true).width, 12)
             }
         }
-        for (let n = 12; 1200 - m.editorExtent(n) >= lo; ++n) {
-            const allocation = m.chatAllocationForEditorColumns(1200, n)
-            m.preferredChatAllocation = allocation
-            compare(m.cellsForWindow(1200, 780, true).width, n)
+
+        for (let cols = 12; 1200 - metrics.editorExtent(cols) >= minChat; ++cols) {
+            const allocation = metrics.chatAllocationForEditorColumns(1200, cols)
+            metrics.preferredChatAllocation = allocation
+            compare(metrics.cellsForWindow(1200, 780, true).width, cols)
         }
         for (const size of [Qt.size(0, 0), Qt.size(10, 10),
-                            m.windowSizeForGrid(11, 2, false), m.windowSizeForGrid(12, 3, false)]) {
-            compare(m.cellsForWindow(size.width, size.height, false), Qt.size(12, 3))
+                            metrics.windowSizeForGrid(11, 2, false), metrics.windowSizeForGrid(12, 3, false)]) {
+            compare(metrics.cellsForWindow(size.width, size.height, false), Qt.size(12, 3))
         }
-        compare(m.grid.cellsForSize(Qt.size(19 * m.cellWidth - 1e-9, 5 * m.rowHeight - 1e-9)), Qt.size(19, 5))
+        compare(metrics.grid.cellsForSize(Qt.size(19 * metrics.cellWidth - 1e-9, 5 * metrics.rowHeight - 1e-9)),
+                Qt.size(19, 5))
+
         function roundTrip(cols, rows, visible) {
-            const size = m.windowSizeForGrid(cols, rows, visible)
-            compare(m.cellsForWindow(size.width, size.height, visible), Qt.size(cols, rows))
+            const size = metrics.windowSizeForGrid(cols, rows, visible)
+            compare(metrics.cellsForWindow(size.width, size.height, visible), Qt.size(cols, rows))
         }
-        m.preferredChatAllocation = 360
-        for (let c = 12; c < 300; ++c) roundTrip(c, 3, false)
-        for (let r = 3; r < 100; ++r) {
-            roundTrip(12, r, false)
-            roundTrip(12, r, true)
+        metrics.preferredChatAllocation = 360
+        for (let cols = 12; cols < 300; ++cols) roundTrip(cols, 3, false)
+        for (let rows = 3; rows < 100; ++rows) {
+            roundTrip(12, rows, false)
+            roundTrip(12, rows, true)
         }
-        for (const p of [lo, 360, 1000]) {
-            m.preferredChatAllocation = p
-            for (let c = 12; c < 300; ++c) roundTrip(c, 3, true)
+        for (const preferred of [minChat, 360, 1000]) {
+            metrics.preferredChatAllocation = preferred
+            for (let cols = 12; cols < 300; ++cols) roundTrip(cols, 3, true)
         }
     }
 

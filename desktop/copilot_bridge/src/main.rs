@@ -27,19 +27,21 @@ async fn main() -> ExitCode {
 async fn run_stdio() -> std::io::Result<ExitCode> {
     let cwd = std::env::current_dir()?;
     let limit = startup_timeout();
-    let mut out = Output::new(tokio::io::stdout());
+    let mut output = Output::new(tokio::io::stdout());
     let requests = spawn_stdin_reader();
+
     let (client, resolution) = match cli::resolve_cli(&cwd, limit).await {
         Ok(resolved) => resolved,
         Err(error) => {
-            out.emit(&resolve_error_message(error)).await?;
+            output.emit(&resolve_error_message(error)).await?;
             return Ok(ExitCode::FAILURE);
         }
     };
-    let sdk = match SdkSession::start(&client, &cwd, limit).await {
-        Ok(sdk) => sdk,
+
+    let session = match SdkSession::start(&client, &cwd, limit).await {
+        Ok(session) => session,
         Err(message) => {
-            let emitted = out
+            let emit_result = output
                 .emit(&BridgeMessage::startup_error(
                     ErrorKind::SessionStartFailed,
                     message,
@@ -47,15 +49,18 @@ async fn run_stdio() -> std::io::Result<ExitCode> {
                 ))
                 .await;
             stop_client(&client).await;
-            return emitted.map(|()| ExitCode::FAILURE);
+            return emit_result.map(|()| ExitCode::FAILURE);
         }
     };
-    out.emit(&BridgeMessage::Ready {
-        cli: resolution,
-        protocol: PROTOCOL_VERSION,
-    })
-    .await?;
-    let result = SessionController::new(sdk, out).run_session(requests).await;
+
+    output
+        .emit(&BridgeMessage::Ready {
+            cli: resolution,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await?;
+    let result = SessionController::new(session, output).run_session(requests).await;
+
     stop_client(&client).await;
     result.map(|()| ExitCode::SUCCESS)
 }
@@ -81,22 +86,25 @@ fn resolve_error_message(error: ResolveError) -> BridgeMessage {
 // A blocked tokio stdin read would keep the runtime alive after shutdown, so lines are read on a plain thread.
 // Raw bytes let the controller reject a non-UTF-8 line as an invalid request instead of ending input.
 fn spawn_stdin_reader() -> mpsc::Receiver<std::io::Result<Vec<u8>>> {
-    let (tx, rx) = mpsc::channel(64);
+    let (sender, requests) = mpsc::channel(64);
+
     std::thread::spawn(move || {
         let mut stdin = std::io::stdin().lock();
         loop {
             let mut line = Vec::new();
-            let read = match stdin.read_until(b'\n', &mut line) {
+            let line_result = match stdin.read_until(b'\n', &mut line) {
                 Ok(0) => break,
                 result => result.map(|_| line),
             };
-            let failed = read.is_err();
-            if tx.blocking_send(read).is_err() || failed {
+
+            let read_failed = line_result.is_err();
+            if sender.blocking_send(line_result).is_err() || read_failed {
                 break;
             }
         }
     });
-    rx
+
+    requests
 }
 
 fn startup_timeout() -> Duration {

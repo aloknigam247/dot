@@ -172,6 +172,7 @@ private:
     Q_SLOT void onRestartFailed();
     Q_SLOT void onRequest(const dot::RpcRequest &request);
 
+    void configureWindowTitle();
     void installDotBackend();
     void requestColorSnapshot();
     void requestPromptStyle(int highlightId);

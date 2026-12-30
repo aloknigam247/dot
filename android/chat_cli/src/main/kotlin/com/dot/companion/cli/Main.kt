@@ -18,31 +18,34 @@ import java.util.concurrent.Executors
 
 fun main() {
     var closed = false
-    val lock = Any()
+    val shutdownLock = Any()
     val terminal = Terminal(PrintWriter(System.out, true))
+
     val dispatcher =
         Executors
             .newSingleThreadExecutor { task -> Thread(task, "dot-chat").apply { isDaemon = true } }
             .asCoroutineDispatcher()
-    val errors = CoroutineExceptionHandler { _, error -> terminal.line("error: ${Redaction.failure(error)}") }
-    val scope = CoroutineScope(dispatcher + SupervisorJob() + errors)
-    val http = AhpConnection.defaultClient()
-    val catalog = HostCatalog(http)
-    val client = ChatClient(scope, { AhpConnection(it, ChatLogger { _, _ -> }, http) }, catalog::fetch)
+    val errorHandler = CoroutineExceptionHandler { _, error -> terminal.line("error: ${Redaction.failure(error)}") }
+    val scope = CoroutineScope(dispatcher + SupervisorJob() + errorHandler)
+
+    val httpClient = AhpConnection.defaultClient()
+    val catalog = HostCatalog(httpClient)
+    val client = ChatClient(scope, { AhpConnection(it, ChatLogger { _, _ -> }, httpClient) }, catalog::fetch)
     val cli = ChatCli(client, scope, terminal)
 
     fun shutdown() {
-        synchronized(lock) {
+        synchronized(shutdownLock) {
             if (closed) return
             closed = true
+
             try {
                 runBlocking(dispatcher) {
                     cli.close()
                     scope.cancel()
                 }
             } finally {
-                http.dispatcher.executorService.shutdown()
-                http.connectionPool.evictAll()
+                httpClient.dispatcher.executorService.shutdown()
+                httpClient.connectionPool.evictAll()
                 dispatcher.close()
             }
         }
@@ -50,6 +53,7 @@ fun main() {
 
     val hook = Thread(::shutdown, "dot-chat-shutdown")
     Runtime.getRuntime().addShutdownHook(hook)
+
     try {
         val encoding = Charset.forName(System.getProperty("stdin.encoding", Charset.defaultCharset().name()))
         cli.run(System.`in`.bufferedReader(encoding), dispatcher)

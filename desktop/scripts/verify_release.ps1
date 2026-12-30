@@ -18,6 +18,7 @@ $archive = (Resolve-Path -LiteralPath $ArchivePath).Path
 if ([IO.Path]::GetFileName($archive) -cne "dot-$ExpectedVersion-win-x64.zip") {
     throw "The archive filename does not match the expected version."
 }
+
 $nvim = (Get-Command nvim -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $id = [guid]::NewGuid().ToString()
 $work = Join-Path $sourceDirectory "tmp\verify_release_$id"
@@ -29,12 +30,14 @@ try {
     $manifestPath = Join-Path $extracted "release_manifest.json"
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
     if ($manifest.version -cne $ExpectedVersion) { throw "The archive manifest version does not match." }
+
     $expectedFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($entry in $manifest.files.PSObject.Properties) {
         $path = [IO.Path]::GetFullPath($entry.Name, $extracted)
         if (-not $path.StartsWith("$extracted\", [StringComparison]::OrdinalIgnoreCase)) {
             throw "The manifest contains an unsafe path: $($entry.Name)"
         }
+
         if ($entry.Value -cnotmatch "\A[0-9A-F]{64}\z") { throw "Invalid manifest hash: $($entry.Name)" }
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
             throw "Required archive file is missing: $($entry.Name)"
@@ -43,6 +46,7 @@ try {
             throw "Archive file hash mismatch: $($entry.Name)"
         }
         [void]$expectedFiles.Add($path)
+
         if ([IO.Path]::GetExtension($path) -eq ".dll") {
             $name = [IO.Path]::GetFileName($path)
             if (-not $expectedDlls.ContainsKey($name)) {
@@ -53,6 +57,7 @@ try {
     }
     if ($expectedFiles.Count -eq 0) { throw "The archive manifest is empty." }
     [void]$expectedFiles.Add($manifestPath)
+
     $executables = @("bin\dot.exe", "bin\dot_copilot_bridge.exe")
     foreach ($file in (Get-ChildItem -LiteralPath $extracted -Recurse -File -Force)) {
         if (-not $expectedFiles.Contains($file.FullName)) { throw "Unlisted archive file: $($file.FullName)" }
@@ -62,6 +67,7 @@ try {
             throw "Development artifact in archive: $($file.FullName)"
         }
     }
+
     foreach ($relative in @(
         $executables
         "bin\msvcp140.dll",
@@ -97,6 +103,7 @@ try {
         }
         Write-Host "Verified Rust notice: $label ($($package.Notices.Path -join ', '))"
     }
+
     foreach ($file in (Get-ChildItem -LiteralPath $rustRoot -Recurse -File -Force)) {
         $relative = [IO.Path]::GetRelativePath($rustRoot, $file.FullName).Replace("\", "/")
         if (-not $expectedNotices.Contains($relative)) {
@@ -121,6 +128,7 @@ try {
         "set nomore`nautocmd UIEnter * call writefile(['attached'], `$DOT_RELEASE_ATTACH_FILE)`n"
     )
     [IO.File]::WriteAllText($sample, "dot portable release verification`nBundled Qt and clean Neovim.`n")
+
     $start = [Diagnostics.ProcessStartInfo]::new($binary)
     $start.UseShellExecute = $false
     $start.WorkingDirectory = $extracted
@@ -129,6 +137,7 @@ try {
             [void]$start.Environment.Remove($key)
         }
     }
+
     $start.Environment["DOT_BOOT_PROFILE"] = "1"
     $start.Environment["DOT_BOOT_PROFILE_FILE"] = $bootLog
     $start.Environment["DOT_RELEASE_ATTACH_FILE"] = $attached
@@ -143,6 +152,7 @@ try {
     foreach ($kind in @("CACHE", "CONFIG", "DATA", "STATE")) {
         $start.Environment["XDG_${kind}_HOME"] = Join-Path $work $kind.ToLowerInvariant()
     }
+
     foreach ($argument in @("--clean", "-u", $fixture, "-i", "NONE", "-n", $sample)) {
         $start.ArgumentList.Add($argument)
     }
@@ -161,6 +171,7 @@ try {
         Start-Sleep -Milliseconds 100
     }
     if (-not $ready) { throw "The extracted application did not show and render within $TimeoutSeconds seconds." }
+
     $process.Refresh()
     if ($process.MainWindowHandle -eq 0) { throw "No native application window was created." }
     foreach ($module in $process.Modules) {
@@ -171,6 +182,7 @@ try {
         if ($module.ModuleName -ieq "Qt6Core.dll") { $loadedQt = $true }
     }
     if (-not $loadedQt) { throw "Unable to observe the extracted Qt runtime in the live process." }
+
     if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(10000)) {
         throw "The extracted application did not close normally."
     }

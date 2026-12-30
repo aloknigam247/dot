@@ -15,11 +15,13 @@ function Copy-QtNotices {
     $treeIndex = @{}
     $paths = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $root = [IO.Path]::GetFullPath($Destination)
+
     $tree = Get-GitHubJson "repos/qt/$Module/git/trees/v${Version}?recursive=1"
     if ($tree.truncated) { throw "The Qt attribution tree is truncated: $Module $Version" }
     foreach ($entry in $tree.tree) {
         if ($entry.type -eq "blob") { $treeIndex[$entry.path] = $entry.sha }
     }
+
     $attributionPaths = @($treeIndex.Keys | Where-Object { $_ -match "(^|/)qt_attribution\.json$" } | Sort-Object)
     $licensePaths = @($treeIndex.Keys | Where-Object { $_ -like "LICENSES/*" } | Sort-Object)
     if (-not $licensePaths) { throw "No upstream license files found for $Module $Version." }
@@ -30,16 +32,19 @@ function Copy-QtNotices {
         $destinationPath = Join-Path $root $path
         [void][IO.Directory]::CreateDirectory((Split-Path $destinationPath))
         [IO.File]::WriteAllBytes($destinationPath, $bytes)
+
         $records = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
         foreach ($record in @($records)) {
             foreach ($propertyName in @("LicenseFile", "LicenseFiles")) {
                 $property = $record.PSObject.Properties[$propertyName]
                 if ($null -eq $property) { continue }
+
                 foreach ($licenseFile in @($property.Value)) {
                     $resolved = [IO.Path]::GetFullPath($licenseFile, (Split-Path $destinationPath))
                     if (-not $resolved.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase)) {
                         throw "Qt notice references a path outside its module: $path -> $licenseFile"
                     }
+
                     $relative = [IO.Path]::GetRelativePath($root, $resolved).Replace("\", "/")
                     if (-not $treeIndex.ContainsKey($relative)) {
                         throw "Qt notice references a missing license: $path -> $relative"
@@ -49,12 +54,14 @@ function Copy-QtNotices {
             }
         }
     }
+
     foreach ($path in ($paths | Sort-Object)) {
         $bytes = Get-GitHubBlob $Module $treeIndex[$path]
         $destinationPath = Join-Path $root $path
         [void][IO.Directory]::CreateDirectory((Split-Path $destinationPath))
         [IO.File]::WriteAllBytes($destinationPath, $bytes)
     }
+
     [ordered]@{
         module = $Module
         source = "https://github.com/qt/$Module/tree/v$Version"
@@ -83,12 +90,14 @@ $fileHashes = [ordered]@{}
 $stableVersionPattern = "(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 $sourceDirectory = Split-Path $PSScriptRoot
 $repositoryDirectory = Split-Path $sourceDirectory
+
 $cmakeContent = [IO.File]::ReadAllText((Join-Path $sourceDirectory "CMakeLists.txt"))
 $cmakeVersions = [regex]::Matches(
     $cmakeContent,
     "(?m)^project\(dot[ \t]+LANGUAGES[ \t]+CXX[ \t]+VERSION[ \t]+([^ \t\r\n)]+)\)"
 )
 if ($cmakeVersions.Count -ne 1) { throw "Expected exactly one literal CMake project version." }
+
 $version = $cmakeVersions[0].Groups[1].Value
 $manifest = Get-Content -LiteralPath (Join-Path $sourceDirectory "vcpkg.json") -Raw | ConvertFrom-Json
 if ($version -cnotmatch "\A$stableVersionPattern\z" -or $manifest.version -cne $version) {
@@ -97,6 +106,7 @@ if ($version -cnotmatch "\A$stableVersionPattern\z" -or $manifest.version -cne $
 if ($Tag -and ($Tag -cnotmatch "\Adot-v$stableVersionPattern\z" -or $Tag -cne "dot-v$version")) {
     throw "Expected desktop tag dot-v$version; received '$Tag'."
 }
+
 if ($ValidateOnly) {
     $version
     return
@@ -134,6 +144,7 @@ try {
     $compiler = if ($env:RUSTC) { $env:RUSTC } else { "rustc" }
     $rustc = (Get-Command $compiler -CommandType Application | Select-Object -First 1).Source
 } finally { Pop-Location }
+
 & cmake -E env "RUSTC=$rustc" cmake --build $build --config RelWithDebInfo --target dot_copilot_bridge | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "Building the Copilot bridge with $rustc failed." }
 
@@ -180,6 +191,7 @@ foreach ($list in $packageLists) {
     $packageName = $Matches.package
     $packageVersion = $Matches.version
     $installedFiles = [IO.File]::ReadAllLines($list.FullName)
+
     $copyright = Join-Path $prefix "share\$packageName\copyright"
     if (-not (Test-Path -LiteralPath $copyright -PathType Leaf) -or (Get-Item $copyright).Length -eq 0) {
         $codeFiles = @($installedFiles | Where-Object { $_ -match "\Ax64-windows/(bin|include|lib|Qt6)/.+[^/]\z" })
@@ -189,9 +201,11 @@ foreach ($list in $packageLists) {
         }
         throw "Required dependency notice is missing: $packageName"
     }
+
     $packageDestination = Join-Path $notices $packageName
     [void][IO.Directory]::CreateDirectory($packageDestination)
     Copy-Item -LiteralPath $copyright -Destination (Join-Path $packageDestination "copyright")
+
     if ($packageName -cnotmatch "\Aqt[a-z0-9]+\z") { continue }
     $deployed = @($installedFiles | Where-Object {
         $_ -match "\.dll$" -and $runtimeNames.Contains([IO.Path]::GetFileName($_))
@@ -200,10 +214,12 @@ foreach ($list in $packageLists) {
     if ($packageVersion -cnotmatch "\A$stableVersionPattern\z") {
         throw "Cannot resolve version-pinned Qt notices for $packageName $packageVersion."
     }
+
     Write-Host "Collecting upstream notices for $packageName $packageVersion."
     $qtSources.Add((Copy-QtNotices $packageName $packageVersion (Join-Path $packageDestination "upstream")))
     foreach ($path in $deployed) { [void]$notedQtLibraries.Add([IO.Path]::GetFileName($path)) }
 }
+
 foreach ($name in $runtimeNames) {
     if ($name -match "^Qt6" -and -not $notedQtLibraries.Contains($name)) {
         throw "No version-pinned attribution source was found for $name."
@@ -220,6 +236,7 @@ $provenance = [ordered]@{
     (Join-Path $notices "sources.json"),
     ($provenance | ConvertTo-Json -Depth 8) + "`n"
 )
+
 $copyrights = @($runtimeFiles | ForEach-Object {
     [ordered]@{
         copyright = $_.VersionInfo.LegalCopyright
@@ -238,6 +255,7 @@ foreach ($file in $payloadFiles) {
     $relative = [IO.Path]::GetRelativePath($stage, $file.FullName)
     $fileHashes[$relative] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
 }
+
 $releaseManifest = [ordered]@{
     files = $fileHashes
     version = $version

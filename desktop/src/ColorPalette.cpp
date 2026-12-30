@@ -56,6 +56,7 @@ std::expected<ColorPalette::ChromeDefinition, QString>
     const msgpack::object *roles = nullptr;
     std::bitset<kRoleCount> seen;
     const auto fail = [](const QString &message) { return std::unexpected(message); };
+
     if(snapshot.type != msgpack::type::MAP || snapshot.via.map.size != 2)
         return fail(QStringLiteral("expected background and roles"));
     for(uint32_t i = 0; i < snapshot.via.map.size; ++i) {
@@ -75,6 +76,7 @@ std::expected<ColorPalette::ChromeDefinition, QString>
             return fail(QStringLiteral("unexpected or duplicate field %1").arg(name));
         }
     }
+
     if(!roles || roles->type != msgpack::type::MAP)
         return fail(QStringLiteral("roles must be a map"));
     for(uint32_t i = 0; i < roles->via.map.size; ++i) {
@@ -84,11 +86,13 @@ std::expected<ColorPalette::ChromeDefinition, QString>
         const QString name = QString::fromUtf8(entry.key.via.str.ptr, entry.key.via.str.size);
         const auto found = std::ranges::find(kRoleNames, name);
         if(found == kRoleNames.end()) return fail(QStringLiteral("unknown role %1").arg(name));
+
         const auto index = static_cast<size_t>(found - kRoleNames.begin());
         if(seen.test(index)) return fail(QStringLiteral("duplicate role %1").arg(name));
         seen.set(index);
         if(entry.val.type != msgpack::type::MAP || entry.val.via.map.size != 4)
             return fail(QStringLiteral("%1 requires bg, exists, fg, and reverse").arg(name));
+
         auto &attr = next.attributes.at(index);
         QStringList fields;
         for(uint32_t j = 0; j < entry.val.via.map.size; ++j) {
@@ -99,6 +103,7 @@ std::expected<ColorPalette::ChromeDefinition, QString>
             if(fields.contains(key))
                 return fail(QStringLiteral("%1 duplicate field %2").arg(name, key));
             fields.append(key);
+
             if(key == QStringLiteral("bg") || key == QStringLiteral("fg")) {
                 if(field.val.type == msgpack::type::NIL) continue;
                 if(field.val.type != msgpack::type::POSITIVE_INTEGER ||
@@ -126,6 +131,7 @@ ColorPalette::ChromeSnapshot ColorPalette::resolveChrome(const ChromeDefinition 
         next.errors.append(definition.error);
         return next;
     }
+
     next.theme = definition.theme;
     for(size_t i = 0; i < kRoleCount; ++i) {
         const auto &attr = definition.attributes.at(i);
@@ -134,9 +140,11 @@ ColorPalette::ChromeSnapshot ColorPalette::resolveChrome(const ChromeDefinition 
             next.errors.append(QStringLiteral("chrome: missing %1").arg(kRoleNames.at(i)));
             continue;
         }
+
         QColor background = attr.background.isValid() ? attr.background : m_highlights.defaultBg();
         QColor foreground = attr.foreground.isValid() ? attr.foreground : m_highlights.defaultFg();
         if(attr.reverse) std::swap(background, foreground);
+
         const bool surface = role == Role::Frame || role == Role::Raised || role == Role::Resting ||
                              role == Role::Selection;
         next.colors.at(i) = surface ? background : foreground;
@@ -167,6 +175,7 @@ void ColorPalette::publishContent() {
         if(!pair.background.isValid()) missing(background);
         if(!pair.isValid()) pair = {};
     };
+
     next.pane = { m_highlights.defaultBg(), m_highlights.defaultFg() };
     requirePair(next.pane, Error::PaneForeground, Error::PaneBackground);
 
@@ -201,6 +210,7 @@ void ColorPalette::publishContent() {
         pair = { attr.bg, attr.fg };
         requirePair(pair, foreground, background);
     };
+
     resolveGroup(RequiredHighlight::Pmenu, next.menu, Error::MenuAssociation, Error::MenuAttribute,
                  Error::MenuForeground, Error::MenuBackground);
     resolveGroup(RequiredHighlight::NormalFloat, next.overlay, Error::OverlayAssociation,

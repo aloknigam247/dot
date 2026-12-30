@@ -41,11 +41,13 @@ class ChatCliTest {
     fun invalidOrStaleSelectionDoesNotSubscribe() {
         cli.handleCommand("select 1")
         assertOutput("error: unknown or stale session")
+
         connect()
         val (one, two) = fakes
         one.list(SESSION)
         cli.handleCommand("select 1")
         assertOutput("error: host catalogue is not ready")
+
         one.ready()
         two.list(SESSION)
         two.ready()
@@ -59,6 +61,7 @@ class ChatCliTest {
         assertEquals(emptyList<String>(), one.selected)
         assertEquals(listOf(SESSION), two.selected)
         assertOutput("selected h2 $SESSION")
+
         cli.handleCommand("select h1 $SESSION")
         assertOutput("error: use sessions before selecting again")
         assertEquals(emptyList<String>(), one.selected)
@@ -70,16 +73,20 @@ class ChatCliTest {
         val (oldOne, oldTwo) = fakes.toList()
         readyBoth()
         cli.handleCommand("select h1 $SESSION")
+
         cli.handleCommand("sessions")
         assertEquals(1, oldOne.closed)
         assertEquals(1, oldTwo.closed)
+
         val (newOne, newTwo) = fakes.drop(2)
         oldOne.transcript.value = listOf(UiMessage("late", "assistant", "stale", streaming = false))
         assertFalse(out().contains("stale"))
+
         newOne.list(SESSION)
         newOne.ready()
         newTwo.list(SESSION)
         newTwo.ready()
+
         cli.handleCommand("select 2")
         cli.handleCommand("send next")
         assertEquals(emptyList<String>(), oldOne.sent + oldTwo.sent + newOne.sent)
@@ -90,15 +97,19 @@ class ChatCliTest {
     fun sendReportsOnlyQueueResult() {
         cli.handleCommand("send early")
         assertOutput("not queued")
+
         connect()
         readyBoth()
         cli.handleCommand("select 1")
         val host = fakes.first()
+
         cli.handleCommand("send   ")
         assertEquals(emptyList<String>(), host.sent)
+
         cli.handleCommand("send  hello  ")
         assertEquals(listOf("hello"), host.sent)
         assertOutput("queued (not acknowledged)")
+
         host.accepts = false
         cli.handleCommand("send again")
         assertEquals(3, Regex("(?m)^not queued$").findAll(out()).count())
@@ -111,6 +122,7 @@ class ChatCliTest {
         readyBoth()
         cli.handleCommand("select 1")
         val host = fakes.first()
+
         val prompt = UiMessage("p", "user", "hello", streaming = false)
         host.transcript.value = listOf(prompt, UiMessage("r", "assistant", "Hi", streaming = true, kind = "markdown"))
         assertOutput("user: hello\nassistant: Hi")
@@ -118,10 +130,13 @@ class ChatCliTest {
         assertOutput("assistant: Hi there")
         host.transcript.value = listOf(prompt, UiMessage("r", "assistant", "Hi there\u0007", streaming = false))
         assertOutput("assistant: Hi there\n")
+
         host.transcript.value = listOf(prompt, UiMessage("r", "assistant", "Rewritten", streaming = false))
         assertOutput("assistant: Rewritten\n")
+
         cli.handleCommand("show")
         assertOutput("user: hello\nassistant: Rewritten\n")
+
         host.transcript.value = emptyList()
         cli.handleCommand("status")
         assertOutput("host h1 (One): CatalogReady")
@@ -141,12 +156,14 @@ class ChatCliTest {
                 "status extra",
                 "sessions",
             )
+
         inputs.forEach { assertTrue(it, cli.handleCommand(it)) }
         assertOutput("error: unknown command")
         assertOutput("error: connect requires a valid endpoint")
         assertOutput("error: unexpected arguments")
         assertOutput("error: connect first")
         assertTrue(fakes.isEmpty())
+
         assertTrue(cli.handleCommand("help"))
         assertOutput("select <host> <resource>")
     }
@@ -156,13 +173,16 @@ class ChatCliTest {
         connect()
         fakes.first().fail()
         assertOutput("host h1 (One): Failed during Connecting | websocket: IOException")
+
         assertTrue(cli.handleCommand("disconnect"))
         assertOutput("disconnected")
         assertTrue(fakes.all { it.closed == 1 })
+
         cli.handleCommand("connect wss://user:secret@h:1/?token=value")
         assertOutput("discovery: Catalogue hosts=2")
         cli.handleCommand("status")
         assertOutput("endpoint: wss://h:1/?token=***")
+
         assertFalse(cli.handleCommand("quit"))
         assertFalse(cli.handleCommand("help"))
         cli.close()
@@ -179,7 +199,9 @@ class ChatCliTest {
             val output = StringWriter()
             val serialClient = ChatClient(serial, { FakeConnection(it).also(fakes::add) }, { hosts })
             val serialCli = ChatCli(serialClient, serial, Terminal(PrintWriter(output)))
+
             serialCli.run("connect h:1\nbogus\n".reader().buffered(), dispatcher)
+
             assertTrue(output.toString(), output.toString().contains("error: unknown command"))
             assertTrue(output.toString().trimEnd().endsWith("closed"))
             assertTrue(fakes.size == 2 && fakes.all { it.closed == 1 })

@@ -24,14 +24,16 @@ class ChatCli(private val client: ChatClient, scope: CoroutineScope, private val
 
     init {
         observers += scope.launch { client.discovery.collect { terminal.line(discoveryText(it)) } }
+
         observers +=
             scope.launch {
-                var previous = emptyList<HostStatus>()
+                var previousHosts = emptyList<HostStatus>()
                 client.hostProgress.collect { hosts ->
-                    hosts.filter { it !in previous }.forEach { terminal.line(hostText(it)) }
-                    previous = hosts
+                    hosts.filter { it !in previousHosts }.forEach { terminal.line(hostText(it)) }
+                    previousHosts = hosts
                 }
             }
+
         observers +=
             scope.launch {
                 client.sessions.collect { if (client.selectedSession.value == null) listSessions() }
@@ -53,31 +55,23 @@ class ChatCli(private val client: ChatClient, scope: CoroutineScope, private val
 
     fun handleCommand(line: String): Boolean {
         if (closed) return false
+
         val parts = line.trim().split(Regex("\\s+"), limit = 2)
         val args = parts.getOrElse(1) { "" }
+
         when (parts[0]) {
-            "connect" -> {
-                val url = args.replaceFirst(Regex("^ws:"), "http:").replaceFirst(Regex("^wss:"), "https:")
-                val candidate = if ("://" in url) url else "http://$url"
-                if (args.isEmpty() || args.any(Char::isWhitespace) || candidate.toHttpUrlOrNull() == null) {
-                    terminal.line("error: connect requires a valid endpoint")
-                } else {
-                    listed = emptyList()
-                    client.setEndpoint(args)
-                    client.connect()
-                }
-            }
+            "connect" -> connect(args)
             "disconnect" ->
-                noArgs(args) {
+                runIfNoArgs(args) {
                     client.disconnect()
                     terminal.line("disconnected")
                 }
-            "help" -> noArgs(args) { HELP.forEach(terminal::line) }
-            "quit" -> if (noArgs(args) { close() }) return false
-            "select" -> select(args)
+            "help" -> runIfNoArgs(args) { HELP.forEach(terminal::line) }
+            "quit" -> if (runIfNoArgs(args) { close() }) return false
+            "select" -> selectSession(args)
             "send" -> terminal.line(if (client.enqueue(args)) "queued (not acknowledged)" else "not queued")
             "sessions" ->
-                noArgs(args) {
+                runIfNoArgs(args) {
                     if (client.endpoint.value.isEmpty()) {
                         terminal.line("error: connect first")
                     } else {
@@ -86,47 +80,70 @@ class ChatCli(private val client: ChatClient, scope: CoroutineScope, private val
                     }
                 }
             "show" ->
-                noArgs(args) {
+                runIfNoArgs(args) {
                     terminal.finish()
                     client.messages.value.forEach { terminal.line("${it.role}: ${it.text}") }
                 }
             "status" ->
-                noArgs(args) {
+                runIfNoArgs(args) {
                     terminal.line("endpoint: ${Redaction.endpoint(client.endpoint.value)}")
                     terminal.line(discoveryText(client.discovery.value))
                     client.hostProgress.value.forEach { terminal.line(hostText(it)) }
                 }
             else -> terminal.line("error: unknown command")
         }
+
         return true
     }
 
     fun close() {
         if (closed) return
+
         closed = true
         observers.forEach(Job::cancel)
         client.close()
         terminal.line("closed")
     }
 
-    private fun noArgs(args: String, command: () -> Unit): Boolean {
+    private fun connect(endpoint: String) {
+        // Validate with the HTTP parser, but let the client use the original endpoint.
+        val url = endpoint.replaceFirst(Regex("^ws:"), "http:").replaceFirst(Regex("^wss:"), "https:")
+        val httpUrl = if ("://" in url) url else "http://$url"
+
+        if (endpoint.isEmpty() || endpoint.any(Char::isWhitespace) || httpUrl.toHttpUrlOrNull() == null) {
+            terminal.line("error: connect requires a valid endpoint")
+        } else {
+            listed = emptyList()
+            client.setEndpoint(endpoint)
+            client.connect()
+        }
+    }
+
+    private fun runIfNoArgs(args: String, command: () -> Unit): Boolean {
         if (args.isNotEmpty()) {
             terminal.line("error: unexpected arguments")
             return false
         }
+
         command()
         return true
     }
 
-    private fun select(args: String) {
-        val current = client.sessions.value
-        val pair = args.split(Regex("\\s+"), limit = 2)
-        val session =
-            if (pair.size == 1) {
-                if (listed != current) null else pair[0].toIntOrNull()?.let { listed.getOrNull(it - 1) }
-            } else {
-                current.singleOrNull { it.hostId == pair[0] && it.resource == pair[1] }
-            }
+    private fun findSession(args: String): SessionInfo? {
+        val currentSessions = client.sessions.value
+        val parts = args.split(Regex("\\s+"), limit = 2)
+
+        return if (parts.size == 1) {
+            // A number only identifies a session in the list the user saw.
+            if (listed != currentSessions) null else parts[0].toIntOrNull()?.let { listed.getOrNull(it - 1) }
+        } else {
+            currentSessions.singleOrNull { it.hostId == parts[0] && it.resource == parts[1] }
+        }
+    }
+
+    private fun selectSession(args: String) {
+        val session = findSession(args)
+
         when {
             client.selectedSession.value != null -> terminal.line("error: use sessions before selecting again")
             session == null -> terminal.line("error: unknown or stale session; use the current session list")
@@ -201,28 +218,33 @@ class Terminal(private val output: PrintWriter) {
     @Synchronized
     fun render(rows: List<UiMessage>) {
         if (rows.isEmpty()) finish()
+
         for (row in rows) {
-            val old = previous[row.id]
-            if (row == old) continue
-            val suffix =
-                if (old != null &&
-                    row.text.startsWith(old.text)
+            val previousRow = previous[row.id]
+            if (row == previousRow) continue
+
+            val textToPrint =
+                if (previousRow != null &&
+                    row.text.startsWith(previousRow.text)
                 ) {
-                    row.text.substring(old.text.length)
+                    row.text.substring(previousRow.text.length)
                 } else {
                     row.text
                 }
-            if (old == null || suffix.isNotEmpty()) {
+
+            if (previousRow == null || textToPrint.isNotEmpty()) {
                 if (openRow != row.id) {
                     finish()
                     output.print("${printable(row.role)}: ")
                 }
-                output.print(printable(suffix))
+                output.print(printable(textToPrint))
                 output.flush()
                 openRow = row.id
             }
+
             if (!row.streaming) finish()
         }
+
         previous = rows.associateBy { it.id }
     }
 

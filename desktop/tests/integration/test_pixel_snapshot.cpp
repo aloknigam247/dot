@@ -58,59 +58,62 @@ namespace {
 // Same helper used by other tests: packs a Neovim grid_line cells array.
 msgpack::object_handle
     packGridLineCells(const std::vector<std::tuple<std::string, int, int>> &cells) {
-    msgpack::sbuffer buf;
-    msgpack::packer<msgpack::sbuffer> pk(&buf);
-    pk.pack_array(static_cast<uint32_t>(cells.size()));
+    msgpack::sbuffer buffer;
+    msgpack::packer<msgpack::sbuffer> packer(&buffer);
+    packer.pack_array(static_cast<uint32_t>(cells.size()));
     for(const auto &[text, hl, repeat]: cells) {
         if(repeat > 0 && hl >= 0) {
-            pk.pack_array(3);
-            pk.pack(text);
-            pk.pack(hl);
-            pk.pack(repeat);
+            packer.pack_array(3);
+            packer.pack(text);
+            packer.pack(hl);
+            packer.pack(repeat);
         } else if(hl >= 0) {
-            pk.pack_array(2);
-            pk.pack(text);
-            pk.pack(hl);
+            packer.pack_array(2);
+            packer.pack(text);
+            packer.pack(hl);
         } else {
-            pk.pack_array(1);
-            pk.pack(text);
+            packer.pack_array(1);
+            packer.pack(text);
         }
     }
-    msgpack::object_handle h;
-    msgpack::unpack(h, buf.data(), buf.size());
-    return h;
+
+    msgpack::object_handle handle;
+    msgpack::unpack(handle, buffer.data(), buffer.size());
+    return handle;
 }
 
 // Pack a single highlight attribute as the msgpack map shape that
 // HighlightTable::defineAttr expects.
 msgpack::object_handle packAttr(int fgRgb, int bgRgb, bool bold, bool italic) {
-    msgpack::sbuffer buf;
-    msgpack::packer<msgpack::sbuffer> pk(&buf);
-    int n = 0;
-    if(fgRgb >= 0) ++n;
-    if(bgRgb >= 0) ++n;
-    if(bold) ++n;
-    if(italic) ++n;
-    pk.pack_map(static_cast<uint32_t>(n));
+    msgpack::sbuffer buffer;
+    msgpack::packer<msgpack::sbuffer> packer(&buffer);
+    int fieldCount = 0;
+    if(fgRgb >= 0) ++fieldCount;
+    if(bgRgb >= 0) ++fieldCount;
+    if(bold) ++fieldCount;
+    if(italic) ++fieldCount;
+
+    packer.pack_map(static_cast<uint32_t>(fieldCount));
     if(fgRgb >= 0) {
-        pk.pack(std::string("foreground"));
-        pk.pack(fgRgb);
+        packer.pack(std::string("foreground"));
+        packer.pack(fgRgb);
     }
     if(bgRgb >= 0) {
-        pk.pack(std::string("background"));
-        pk.pack(bgRgb);
+        packer.pack(std::string("background"));
+        packer.pack(bgRgb);
     }
     if(bold) {
-        pk.pack(std::string("bold"));
-        pk.pack(true);
+        packer.pack(std::string("bold"));
+        packer.pack(true);
     }
     if(italic) {
-        pk.pack(std::string("italic"));
-        pk.pack(true);
+        packer.pack(std::string("italic"));
+        packer.pack(true);
     }
-    msgpack::object_handle h;
-    msgpack::unpack(h, buf.data(), buf.size());
-    return h;
+
+    msgpack::object_handle handle;
+    msgpack::unpack(handle, buffer.data(), buffer.size());
+    return handle;
 }
 
 // Aggregate stats over the "ink" pixels (glyph coverage) inside one horizontal
@@ -124,31 +127,34 @@ struct BandStats {
 };
 
 BandStats analyzeBand(const QImage &img, int y0, int y1, QRgb bg, int inkTol) {
-    BandStats s;
-    const int br = qRed(bg), bgc = qGreen(bg), bb = qBlue(bg);
+    BandStats stats;
+    const int backgroundRed = qRed(bg), backgroundGreen = qGreen(bg), backgroundBlue = qBlue(bg);
     double sumR = 0.0, sumG = 0.0, sumB = 0.0;
+
     for(int y = y0; y < y1; ++y) {
         const QRgb *row = reinterpret_cast<const QRgb *>(img.constScanLine(y));
         for(int x = 0; x < img.width(); ++x) {
-            const QRgb p = row[x];
-            const int dr = std::abs(qRed(p) - br);
-            const int dg = std::abs(qGreen(p) - bgc);
-            const int db = std::abs(qBlue(p) - bb);
-            if(std::max({ dr, dg, db }) <= inkTol) continue;
-            ++s.ink;
-            sumR += qRed(p);
-            sumG += qGreen(p);
-            sumB += qBlue(p);
-            if(s.minInkX < 0 || x < s.minInkX) s.minInkX = x;
-            if(x > s.maxInkX) s.maxInkX = x;
+            const QRgb pixel = row[x];
+            const int redDelta = std::abs(qRed(pixel) - backgroundRed);
+            const int greenDelta = std::abs(qGreen(pixel) - backgroundGreen);
+            const int blueDelta = std::abs(qBlue(pixel) - backgroundBlue);
+            if(std::max({ redDelta, greenDelta, blueDelta }) <= inkTol) continue;
+
+            ++stats.ink;
+            sumR += qRed(pixel);
+            sumG += qGreen(pixel);
+            sumB += qBlue(pixel);
+            if(stats.minInkX < 0 || x < stats.minInkX) stats.minInkX = x;
+            if(x > stats.maxInkX) stats.maxInkX = x;
         }
     }
-    if(s.ink > 0) {
-        s.meanR = sumR / static_cast<double>(s.ink);
-        s.meanG = sumG / static_cast<double>(s.ink);
-        s.meanB = sumB / static_cast<double>(s.ink);
+
+    if(stats.ink > 0) {
+        stats.meanR = sumR / static_cast<double>(stats.ink);
+        stats.meanG = sumG / static_cast<double>(stats.ink);
+        stats.meanB = sumB / static_cast<double>(stats.ink);
     }
-    return s;
+    return stats;
 }
 
 } // namespace

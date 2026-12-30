@@ -15,11 +15,13 @@ static QColor fromRgb24(int rgb) {
 
 static int findKey(const msgpack::object &mapObj, const char *key) {
     if(mapObj.type != msgpack::type::MAP) return -1;
-    const auto &m = mapObj.via.map;
-    for(uint32_t i = 0; i < m.size; ++i) {
-        if(m.ptr[i].key.type == msgpack::type::STR) {
-            const auto &s = m.ptr[i].key.via.str;
-            if(s.size == std::strlen(key) && std::memcmp(s.ptr, key, s.size) == 0) {
+
+    const auto &entries = mapObj.via.map;
+    for(uint32_t i = 0; i < entries.size; ++i) {
+        if(entries.ptr[i].key.type == msgpack::type::STR) {
+            const auto &keyBytes = entries.ptr[i].key.via.str;
+            if(keyBytes.size == std::strlen(key) &&
+               std::memcmp(keyBytes.ptr, key, keyBytes.size) == 0) {
                 return static_cast<int>(i);
             }
         }
@@ -28,48 +30,53 @@ static int findKey(const msgpack::object &mapObj, const char *key) {
 }
 
 static bool getBool(const msgpack::object &mapObj, const char *key) {
-    const int i = findKey(mapObj, key);
-    if(i < 0) return false;
-    const auto &v = mapObj.via.map.ptr[i].val;
-    return v.type == msgpack::type::BOOLEAN && v.via.boolean;
+    const int index = findKey(mapObj, key);
+    if(index < 0) return false;
+
+    const auto &value = mapObj.via.map.ptr[index].val;
+    return value.type == msgpack::type::BOOLEAN && value.via.boolean;
 }
 
-static int getInt(const msgpack::object &mapObj, const char *key, int def = -1) {
-    const int i = findKey(mapObj, key);
-    if(i < 0) return def;
-    const auto &v = mapObj.via.map.ptr[i].val;
-    if(v.type == msgpack::type::POSITIVE_INTEGER) return static_cast<int>(v.via.u64);
-    if(v.type == msgpack::type::NEGATIVE_INTEGER) return static_cast<int>(v.via.i64);
-    return def;
+static int getInt(const msgpack::object &mapObj, const char *key, int fallback = -1) {
+    const int index = findKey(mapObj, key);
+    if(index < 0) return fallback;
+
+    const auto &value = mapObj.via.map.ptr[index].val;
+    if(value.type == msgpack::type::POSITIVE_INTEGER) return static_cast<int>(value.via.u64);
+    if(value.type == msgpack::type::NEGATIVE_INTEGER) return static_cast<int>(value.via.i64);
+    return fallback;
 }
 
 // Returns the STR value at `key` if present, or an empty QString.
 static QString getString(const msgpack::object &mapObj, const char *key) {
-    const int i = findKey(mapObj, key);
-    if(i < 0) return {};
-    const auto &v = mapObj.via.map.ptr[i].val;
-    if(v.type != msgpack::type::STR) return {};
-    const auto &s = v.via.str;
-    return QString::fromUtf8(s.ptr, static_cast<int>(s.size));
+    const int index = findKey(mapObj, key);
+    if(index < 0) return {};
+
+    const auto &value = mapObj.via.map.ptr[index].val;
+    if(value.type != msgpack::type::STR) return {};
+    const auto &text = value.via.str;
+    return QString::fromUtf8(text.ptr, static_cast<int>(text.size));
 }
 
 // ext_hlstate gives us an `info` array of dicts describing how the resolved
 // attribute was composed (kind/ui_name/hi_name). Collect every named entry
 // (preferring `ui_name`, falling back to `hi_name`).
 static QStringList namesFromInfo(const msgpack::object &info) {
-    QStringList out;
-    if(info.type != msgpack::type::ARRAY) return out;
-    const auto &arr = info.via.array;
-    out.reserve(static_cast<int>(arr.size));
-    for(uint32_t i = 0; i < arr.size; ++i) {
-        const auto &e = arr.ptr[i];
-        if(e.type != msgpack::type::MAP) continue;
-        QString n = getString(e, "ui_name");
-        if(n.isEmpty()) n = getString(e, "hi_name");
-        if(n.isEmpty()) continue;
-        out.push_back(n);
+    QStringList names;
+    if(info.type != msgpack::type::ARRAY) return names;
+
+    const auto &entries = info.via.array;
+    names.reserve(static_cast<int>(entries.size));
+    for(uint32_t i = 0; i < entries.size; ++i) {
+        const auto &entry = entries.ptr[i];
+        if(entry.type != msgpack::type::MAP) continue;
+
+        QString name = getString(entry, "ui_name");
+        if(name.isEmpty()) name = getString(entry, "hi_name");
+        if(name.isEmpty()) continue;
+        names.push_back(name);
     }
-    return out;
+    return names;
 }
 
 HighlightTable::HighlightTable(QObject *parent) : QObject(parent) {}
@@ -83,24 +90,27 @@ void HighlightTable::setDefaultColors(int rgbFg, int rgbBg, int rgbSp) {
 
 void HighlightTable::defineAttr(int id, const msgpack::object &rgbAttr,
                                 const msgpack::object *info) {
-    HlAttr a;
+    HlAttr attributes;
     const int fg = getInt(rgbAttr, "foreground");
     const int bg = getInt(rgbAttr, "background");
     const int sp = getInt(rgbAttr, "special");
-    if(fg >= 0) a.fg = fromRgb24(fg);
-    if(bg >= 0) a.bg = fromRgb24(bg);
-    if(sp >= 0) a.sp = fromRgb24(sp);
-    a.bold = getBool(rgbAttr, "bold");
-    a.italic = getBool(rgbAttr, "italic");
-    a.underline = getBool(rgbAttr, "underline");
-    a.undercurl = getBool(rgbAttr, "undercurl");
-    a.strikethrough = getBool(rgbAttr, "strikethrough");
-    a.reverse = getBool(rgbAttr, "reverse");
-    a.blend = getInt(rgbAttr, "blend", 0);
-    if(info) a.names = namesFromInfo(*info);
-    a.isRounded = std::ranges::any_of(
-        a.names, [this](const QString &n) { return m_roundedHighlights.contains(n); });
-    m_attrs[id] = a;
+    if(fg >= 0) attributes.fg = fromRgb24(fg);
+    if(bg >= 0) attributes.bg = fromRgb24(bg);
+    if(sp >= 0) attributes.sp = fromRgb24(sp);
+
+    attributes.bold = getBool(rgbAttr, "bold");
+    attributes.italic = getBool(rgbAttr, "italic");
+    attributes.underline = getBool(rgbAttr, "underline");
+    attributes.undercurl = getBool(rgbAttr, "undercurl");
+    attributes.strikethrough = getBool(rgbAttr, "strikethrough");
+    attributes.reverse = getBool(rgbAttr, "reverse");
+    attributes.blend = getInt(rgbAttr, "blend", 0);
+
+    if(info) attributes.names = namesFromInfo(*info);
+    attributes.isRounded = std::ranges::any_of(
+        attributes.names, [this](const QString &n) { return m_roundedHighlights.contains(n); });
+    m_attrs[id] = attributes;
+
     if(info && info->type == msgpack::type::ARRAY) {
         const auto &entries = info->via.array;
         for(uint32_t i = 0; i < entries.size; ++i) {
@@ -109,6 +119,7 @@ void HighlightTable::defineAttr(int id, const msgpack::object &rgbAttr,
                 if(keyIndex < 0) continue;
                 const auto &value = entries.ptr[i].via.map.ptr[keyIndex].val;
                 if(value.type != msgpack::type::STR) continue;
+
                 const std::string_view name(value.via.str.ptr, value.via.str.size);
                 for(size_t role = 0; role < kRequiredNames.size(); ++role) {
                     if(name == kRequiredNames.at(role)) m_requiredAttrIds.at(role) = id;
@@ -116,6 +127,7 @@ void HighlightTable::defineAttr(int id, const msgpack::object &rgbAttr,
             }
         }
     }
+
     emit changed();
 }
 
@@ -154,10 +166,12 @@ void HighlightTable::setRoundedHighlights(const QStringList &names) {
     QSet<QString> next(names.cbegin(), names.cend());
     if(next == m_roundedHighlights) return;
     m_roundedHighlights = std::move(next);
-    for(auto &kv: m_attrs) {
-        HlAttr &a = kv.second;
-        a.isRounded = std::ranges::any_of(
-            a.names, [this](const QString &n) { return m_roundedHighlights.contains(n); });
+
+    for(auto &entry: m_attrs) {
+        HlAttr &attributes = entry.second;
+        attributes.isRounded = std::ranges::any_of(attributes.names, [this](const QString &name) {
+            return m_roundedHighlights.contains(name);
+        });
     }
     emit changed();
 }
@@ -168,33 +182,33 @@ HlAttr HighlightTable::attr(int id) const {
     return it->second;
 }
 
-static QVariantMap toAttributeMap(const HlAttr &a) {
+static QVariantMap toAttributeMap(const HlAttr &attributes) {
     QVariantMap map{
-        { QStringLiteral("bold"), a.bold },
-        { QStringLiteral("italic"), a.italic },
-        { QStringLiteral("reverse"), a.reverse },
-        { QStringLiteral("strikethrough"), a.strikethrough },
-        { QStringLiteral("undercurl"), a.undercurl },
-        { QStringLiteral("underline"), a.underline },
+        { QStringLiteral("bold"), attributes.bold },
+        { QStringLiteral("italic"), attributes.italic },
+        { QStringLiteral("reverse"), attributes.reverse },
+        { QStringLiteral("strikethrough"), attributes.strikethrough },
+        { QStringLiteral("undercurl"), attributes.undercurl },
+        { QStringLiteral("underline"), attributes.underline },
     };
-    if(a.bg.isValid()) map.insert(QStringLiteral("background"), a.bg);
-    if(a.fg.isValid()) map.insert(QStringLiteral("foreground"), a.fg);
+    if(attributes.bg.isValid()) map.insert(QStringLiteral("background"), attributes.bg);
+    if(attributes.fg.isValid()) map.insert(QStringLiteral("foreground"), attributes.fg);
     return map;
 }
 
 QVariantMap HighlightTable::attributeMap(int attrId) const { return toAttributeMap(attr(attrId)); }
 
 QVariantMap HighlightTable::groupAttributeMap(const msgpack::object &definition) {
-    HlAttr a;
-    a.bg = fromRgb24(getInt(definition, "bg"));
-    a.fg = fromRgb24(getInt(definition, "fg"));
-    a.bold = getBool(definition, "bold");
-    a.italic = getBool(definition, "italic");
-    a.reverse = getBool(definition, "reverse");
-    a.strikethrough = getBool(definition, "strikethrough");
-    a.undercurl = getBool(definition, "undercurl");
-    a.underline = getBool(definition, "underline");
-    return toAttributeMap(a);
+    HlAttr attributes;
+    attributes.bg = fromRgb24(getInt(definition, "bg"));
+    attributes.fg = fromRgb24(getInt(definition, "fg"));
+    attributes.bold = getBool(definition, "bold");
+    attributes.italic = getBool(definition, "italic");
+    attributes.reverse = getBool(definition, "reverse");
+    attributes.strikethrough = getBool(definition, "strikethrough");
+    attributes.undercurl = getBool(definition, "undercurl");
+    attributes.underline = getBool(definition, "underline");
+    return toAttributeMap(attributes);
 }
 
 bool HighlightTable::isRounded(int id) const {
@@ -204,12 +218,12 @@ bool HighlightTable::isRounded(int id) const {
 }
 
 HlAttr HighlightTable::resolved(int id) const {
-    HlAttr a = attr(id);
-    if(!a.fg.isValid()) a.fg = m_defaultFg;
-    if(!a.bg.isValid()) a.bg = m_defaultBg;
-    if(!a.sp.isValid()) a.sp = m_defaultSp;
-    if(a.reverse) std::swap(a.fg, a.bg);
-    return a;
+    HlAttr attributes = attr(id);
+    if(!attributes.fg.isValid()) attributes.fg = m_defaultFg;
+    if(!attributes.bg.isValid()) attributes.bg = m_defaultBg;
+    if(!attributes.sp.isValid()) attributes.sp = m_defaultSp;
+    if(attributes.reverse) std::swap(attributes.fg, attributes.bg);
+    return attributes;
 }
 
 } // namespace dot

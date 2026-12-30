@@ -18,6 +18,7 @@ Item {
     readonly property var caretSpan: {
         const text = activeRow ? activeRow.specialCharacter || activeRow.cursorGrapheme : ""
         if (!text) return null
+
         let offset = activeRow.cursorTextOffset
         for (const span of chunkStyles) {
             if (offset < span.text.length) return Object.assign({}, span, {text: text})
@@ -27,18 +28,21 @@ Item {
     }
     readonly property var chunkStyles: {
         if (!activeRow) return []
+
         const spans = styles(activeRow.chunks, styleRevision)
         const mark = activeRow.specialCharacter
         if (!mark) return spans
+
         let offset = activeRow.cursorTextOffset
         for (const span of spans) {
             if (offset < span.text.length) {
-                const skip = activeRow.specialShift ? 0 : activeRow.cursorGrapheme.length
-                span.text = span.text.slice(0, offset) + mark + span.text.slice(offset + skip)
+                const replacedLength = activeRow.specialShift ? 0 : activeRow.cursorGrapheme.length
+                span.text = span.text.slice(0, offset) + mark + span.text.slice(offset + replacedLength)
                 return spans
             }
             offset -= span.text.length
         }
+
         spans.push(style(0, mark))
         return spans
     }
@@ -67,30 +71,37 @@ Item {
     function escapeHtml(text) {
         return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     }
+
     function style(id, text) {
         return styleFrom(connector.highlights.attributeMap(id), text)
     }
+
     function styleFrom(attr, text) {
-        const bg = attr.background ?? colors.overlayBackground
-        const fg = attr.foreground ?? colors.overlayForeground
-        return {text: text, background: attr.reverse ? fg : bg, foreground: attr.reverse ? bg : fg,
+        const background = attr.background ?? colors.overlayBackground
+        const foreground = attr.foreground ?? colors.overlayForeground
+
+        return {text: text, background: attr.reverse ? foreground : background,
+                foreground: attr.reverse ? background : foreground,
                 bold: attr.bold, italic: attr.italic, strikethrough: attr.strikethrough,
                 underline: attr.underline || attr.undercurl}
     }
+
     function styles(chunks, revision) {
         return chunks.map(chunk => style(chunk.attrId, chunk.text))
     }
+
     function plain(spans) {
         return spans.map(span => span.text).join("")
     }
+
     function rich(spans, cursorInk = false) {
         let html = "<span style='white-space:pre-wrap'>"
-        for (const s of spans) {
-            const decoration = (s.underline ? " underline" : "") + (s.strikethrough ? " line-through" : "")
-            html += "<span style='color:" + (cursorInk ? colors.cursorForeground : s.foreground)
-                  + (cursorInk ? "" : ";background-color:" + s.background)
-                  + (s.bold ? ";font-weight:bold" : "") + (s.italic ? ";font-style:italic" : "")
-                  + (decoration ? ";text-decoration:" + decoration : "") + "'>" + escapeHtml(s.text) + "</span>"
+        for (const span of spans) {
+            const decoration = (span.underline ? " underline" : "") + (span.strikethrough ? " line-through" : "")
+            html += "<span style='color:" + (cursorInk ? colors.cursorForeground : span.foreground)
+                  + (cursorInk ? "" : ";background-color:" + span.background)
+                  + (span.bold ? ";font-weight:bold" : "") + (span.italic ? ";font-style:italic" : "")
+                  + (decoration ? ";text-decoration:" + decoration : "") + "'>" + escapeHtml(span.text) + "</span>"
         }
         return html + "</span>"
     }
@@ -219,10 +230,10 @@ Item {
                 objectName: "commandCaret"
                 readonly property real fraction: Math.min(100, Math.max(1, panel.connector.modeInfo.cellPercentage)) / 100
                 readonly property real advance: {
-                    const r = panel.caretRect
+                    const current = panel.caretRect
                     const length = panel.caretSpan ? panel.caretSpan.text.length : 0
                     const next = input.positionToRectangle(Math.min(input.length, panel.cursorPosition + length))
-                    return next.y === r.y && next.x !== r.x ? next.x - r.x : panel.metrics.cellWidth
+                    return next.y === current.y && next.x !== current.x ? next.x - current.x : panel.metrics.cellWidth
                 }
                 readonly property real cell: Math.abs(advance)
                 x: panel.caretRect.x + (panel.caretShape === "vertical" ? 0 : Math.min(0, advance))

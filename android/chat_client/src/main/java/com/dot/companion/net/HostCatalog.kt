@@ -39,6 +39,7 @@ class CatalogException(val operation: String, val summary: String, cause: Throwa
 class HostCatalog(private val client: OkHttpClient = OkHttpClient()) {
     suspend fun fetch(base: String): List<CatalogHost> {
         val body = get(Request.Builder().url(hostsUrl(base)).build())
+
         return try {
             json.decodeFromString<List<CatalogHost>>(body)
         } catch (e: IllegalArgumentException) {
@@ -50,6 +51,7 @@ class HostCatalog(private val client: OkHttpClient = OkHttpClient()) {
         suspendCancellableCoroutine { continuation ->
             val call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
+
             call.enqueue(
                 object : Callback {
                     override fun onFailure(call: Call, e: IOException) {
@@ -70,8 +72,10 @@ class HostCatalog(private val client: OkHttpClient = OkHttpClient()) {
 
     private fun read(response: Response): String {
         if (!response.isSuccessful) throw CatalogException(OPERATION, "HTTP ${response.code}")
+
         val body = response.body?.string()
         if (body.isNullOrBlank()) throw CatalogException(OPERATION, "empty response")
+
         return body
     }
 

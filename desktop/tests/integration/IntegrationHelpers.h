@@ -27,8 +27,8 @@ inline QQuickItem *findTextItem(QQuickItem *root, const QString &text) {
 }
 
 inline QString locateNvim() {
-    const QString p = QStandardPaths::findExecutable(QStringLiteral("nvim"));
-    return p.isEmpty() ? QStringLiteral("nvim") : p;
+    const QString path = QStandardPaths::findExecutable(QStringLiteral("nvim"));
+    return path.isEmpty() ? QStringLiteral("nvim") : path;
 }
 
 // Starts nvim with --clean (no user config, no plugins, no shada) and -n (no
@@ -77,14 +77,16 @@ inline std::optional<QVariant> getVarSync(NvimConnector &conn, const QString &na
         bool done = false;
         std::optional<QVariant> value;
     };
+
     const auto reply = std::make_shared<Reply>();
     conn.getVar(name, [reply](std::optional<QVariant> v) {
         reply->value = std::move(v);
         reply->done = true;
     });
-    QElapsedTimer t;
-    t.start();
-    while(!reply->done && t.elapsed() < timeoutMs) {
+
+    QElapsedTimer timer;
+    timer.start();
+    while(!reply->done && timer.elapsed() < timeoutMs) {
         QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
     }
     return reply->value;
