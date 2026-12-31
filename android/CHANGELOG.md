@@ -1,3 +1,9 @@
+## [1.4.0](https://github.com/aloknigam247/dot/compare/android-v1.3.1...android-v1.4.0) (2026-12-31)
+
+### Added
+
+* **ui:** use the moss ribbon and lime dot icon ([#339](https://github.com/aloknigam247/dot/issues/339)) ([6fc169b](https://github.com/aloknigam247/dot/commit/6fc169bdb673b306df946f35bd9cc346b750504e))
+
 ## [1.3.1](https://github.com/aloknigam247/dot/compare/android-v1.3.0...android-v1.3.1) (2026-11-25)
 
 ### Fixed
