@@ -1,3 +1,9 @@
+## [1.12.0](https://github.com/aloknigam247/dot/compare/dot-v1.11.0...dot-v1.12.0) (2026-12-31)
+
+### Added
+
+* **ui:** use the moss ribbon and lime dot icon ([#339](https://github.com/aloknigam247/dot/issues/339)) ([6fc169b](https://github.com/aloknigam247/dot/commit/6fc169bdb673b306df946f35bd9cc346b750504e))
+
 ## [1.11.0](https://github.com/aloknigam247/dot/compare/dot-v1.10.0...dot-v1.11.0) (2026-12-03)
 
 ### Added
