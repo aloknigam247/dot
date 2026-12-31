@@ -20,10 +20,18 @@ static void compareIcon(const QImage &actual, int size, bool allowNativeRounding
     QVERIFY(!expected.isNull());
     QCOMPARE(actual.size(), QSize(size, size));
     QCOMPARE(actual.pixelColor(0, 0).alpha(), 0);
-    const QColor plate = actual.pixelColor(size / 2, size / 2);
-    QCOMPARE(plate.alpha(), 255);
-    QVERIFY(plate.green() > plate.red());
-    QVERIFY(plate.red() > plate.blue());
+    QCOMPARE(actual.pixelColor(size / 2, size / 8).alpha(), 0);
+
+    const QColor ribbon = actual.pixelColor(size * 15 / 32, size / 2);
+    QCOMPARE(ribbon.alpha(), 255);
+    QVERIFY(ribbon.green() > ribbon.blue());
+    QVERIFY(ribbon.blue() > ribbon.red());
+
+    const QColor limeDot = actual.pixelColor(size * 7 / 8, size * 5 / 8);
+    QCOMPARE(limeDot.alpha(), 255);
+    QVERIFY(limeDot.green() > limeDot.red());
+    QVERIFY(limeDot.red() > limeDot.blue());
+
     if(!allowNativeRounding) {
         QCOMPARE(actual, expected);
         return;
