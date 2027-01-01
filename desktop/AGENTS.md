@@ -13,10 +13,13 @@
 
 1. Neovim's `nvim --embed` stream enters [MsgpackRpc](src/MsgpackRpc.cpp), which owns the process/socket transport and
    emits decoded notifications. Arena-lifetime rules are in the [C++ guide](src/AGENTS.md#behavior-and-performance).
-2. [NvimConnector](src/NvimConnector.cpp) routes `onNotification` through `handleRedraw`. It owns the transport,
-   `GridModel`, `HighlightTable`, `ModeInfo`, `ImageModel`, `ColorPalette`, `ResizeCoalescer`, `CmdlineModel`, and
-   `TabpageModel`.
+2. [NvimConnector](src/NvimConnector.cpp) routes `onNotification` through `handleRedraw`, which dispatches redraw
+   events such as `grid_line`, `grid_scroll`, `mode_change`, `hl_attr_define`, `hl_group_set`, `default_colors_set`,
+   and `flush`. It owns the transport, `GridModel`, `HighlightTable`, `ModeInfo`, `ImageModel`, `ColorPalette`,
+   `ResizeCoalescer`, `CmdlineModel`, and `TabpageModel`.
 3. Redraw events update [GridModel](include/GridModel.h) and the companion models; the connector publishes `flush`.
+   `GridModel` is a row-major cell grid (text + hl_id per cell), `HighlightTable` caches colours and attrs per hl_id,
+   and `ModeInfo` holds the cursor shape and current mode index.
 4. [GridItem](src/GridItem.cpp) consumes dirty cell state on flush and renders through `updatePaintNode`, using
    `GridRuns` and scene-graph node pools. `CursorItem` renders cursor activity independently of cell content.
 5. [Main.qml](qml/Main.qml) hosts [Shell.qml](qml/Shell.qml), which instantiates the grid and its overlays.
@@ -24,6 +27,14 @@
 
 Application construction and QML context wiring start in [src/main.cpp](src/main.cpp).
 Attach capabilities are defined by `packAttachOptions` in `NvimConnector.cpp`, not by the model's grid-ID API.
+The [desktop architecture](../docs/design/architecture.md) diagrams the input path and covers layout, colors, and
+images.
+
+## Load-bearing invariants
+
+- The redraw event stream from `nvim --embed` is the source of truth for the text grid and cursor; image operations
+  supply the separate image state.
+- Grid rendering reads only its models and presentation metrics, never RPC state or image resources.
 
 ## Build and deployment
 
@@ -54,6 +65,13 @@ For deploy omissions, fix `DOT_QT_RUNTIME_DLLS` or the QML copy commands, not th
 [deploy-manifest guard](tests/check_deploy.ps1). For portable packages, use
 [package_release.ps1](scripts/package_release.ps1) and [verify_release.ps1](scripts/verify_release.ps1);
 their arguments and the [release workflow](../.github/workflows/release.yml) define the packaging procedure.
+
+The [release workflow](../.github/workflows/release.yml) publishes verified ZIPs when desktop release tags are pushed.
+For a failed publishing run, inspect the Release first. Remove an incomplete draft before retrying the publishing job;
+do not remove a published Release or its version tag.
+
+[Launch performance](../SETUP.md#launch-performance-windows-cold-start) explains why the deploy copies only the Qt
+modules dot loads.
 
 ## Operational constraints
 

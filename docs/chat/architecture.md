@@ -9,7 +9,7 @@
 | [BridgeProtocol](../../desktop/src/BridgeProtocol.cpp) | Classifies each stdout line as a record |
 | [ChatModel](../../desktop/src/ChatModel.cpp) | Passive transcript; the backend appends one `system` row per record |
 
-The bridge record reference is the [Copilot CLI bridge](../../README.md#copilot-cli-bridge) protocol table.
+The bridge record reference is the [Copilot CLI bridge](bridge.md#protocol) protocol table.
 
 ## Correlation
 
