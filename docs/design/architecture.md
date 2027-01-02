@@ -15,13 +15,11 @@ keycodes. It is currently Windows-only; build requirements are in [SETUP.md](../
 
 The [load-bearing invariants](../../desktop/AGENTS.md#load-bearing-invariants) must hold for every change below.
 
-## Decisions
+## Components
 
 The component paths below are relative to `desktop\`.
 
 The Neovim-side dot bootstrap lives in [`lua/dot_backend.lua`](../../desktop/lua/dot_backend.lua).
-
-### Redraw pipeline (nvim → screen)
 
 The redraw path is the [desktop data flow](../../desktop/AGENTS.md#data-flow).
 
@@ -37,15 +35,12 @@ and a Neovim-owned chrome snapshot that QML and `CursorItem` read. When it publi
 restart behave, is the [color-binding contract](implementation.md#color-bindings), with its documented contrast
 limitations.
 
-The cursor snaps to Neovim's position with no movement-animation option. Blink timing follows `guicursor`.
-
 `ImageModel` owns PNG resources and projected placements received through image RPC requests. `ImageItem` manages
-independent per-image texture items stacked within the grid by `zindex`. Image-only changes do not repaint
-the text grid.
+independent per-image texture items stacked within the grid by `zindex`.
 
 The session cache uses dot's Qt application-data location; caches from other application identities are not imported.
 
-### Input path (keyboard → nvim)
+## Input path (keyboard → nvim)
 
 ```
 Qt key event on GridItem
@@ -59,5 +54,9 @@ MsgpackRpc                writes it over msgpack-rpc
 nvim --embed
 ```
 
-`GridItem` owns the Qt input event and calls `InputHandler` — QML never invokes `InputHandler`
-directly.
+## Decisions
+
+- The cursor snaps to Neovim's position with no movement-animation option. Blink timing follows `guicursor`.
+- Image-only changes do not repaint the text grid.
+- `GridItem` owns the Qt input event and calls `InputHandler` — QML never invokes `InputHandler`
+  directly.
