@@ -111,6 +111,36 @@ Total wall clock: <30s. Expected result: **11/11 passing**.
 
 A window opens, attaches to nvim, and you'll see a `[No Name]` buffer with cursor in normal mode.
 
+### Launch performance (Windows cold start)
+
+The first launch of dot *after a build or update* can take 10-20 seconds, while every subsequent
+launch is ~1 second. This is not dot code — it is **Microsoft Defender's real-time scanning of the
+build tree**. On a rebuild, two scans stack: a "first-sight" scan of `dot.exe` and the Qt DLLs it
+loads (Defender caches its verdict by file **content hash**, so new bytes mean a new scan), and a
+scan of the several GB of freshly-written compile intermediates (`.obj`/`.pdb`/`.lib`) — which
+saturates disk I/O that the first launch then competes with.
+
+Two things keep cold start down:
+
+- **The deploy is trimmed to only the Qt modules dot actually loads.** The post-build step copies only the Qt
+  runtime DLLs and QML modules listed in its [deployment block](desktop/CMakeLists.txt), plus the QtTest module for
+  the QML tests, instead of
+  the whole Qt Quick tree (Controls/Dialogs/Particles/Effects). Fewer
+  and smaller files means less for Defender to scan on first sight.
+
+- **A Defender exclusion for the build tree collapses the cold launch outright** (post-build first
+  launch ~10-13s → ~2s in measurement). Run this once, from an **elevated** PowerShell at the repository root:
+
+  ```ps1
+  pwsh -NoProfile -File desktop\scripts\add_defender_exclusion.ps1
+  ```
+
+  By default it excludes the whole `desktop\build\` tree — deliberately, because the dominant cost is
+  scanning the compile intermediates, not just the deployed `dot.exe`. Pass `-Path <dir>` for a
+  custom location (e.g. a worktree's own `desktop\build\` dir), or `-Remove` to undo. An excluded directory
+  is no longer scanned by real-time protection, so only exclude build output you produce and trust —
+  never a broad location like your whole user profile or a downloads folder.
+
 ## 9. Coverage & CI toolchain (contributors)
 
 The following sections cover the Neovim runtime and contributor-only CI/coverage tooling.
@@ -119,7 +149,7 @@ The following sections cover the Neovim runtime and contributor-only CI/coverage
 
 [Desktop CI](.github/workflows/ci.yml), [Rust CI](.github/workflows/rust-ci.yml), and
 [Android CI](.github/workflows/android-ci.yml) use native path filters following the
-[repository layout](README.md#repository-layout). Shared changes run Desktop and Android CI; documentation inside an
+[repository layout](AGENTS.md#layout). Shared changes run Desktop and Android CI; documentation inside an
 included component directory also runs its validation. Unrelated root documentation and design changes do not start
 validation. The workflow YAML files define the exact filters; an included change runs the complete existing workflow.
 
@@ -195,7 +225,7 @@ cold-builds Qt (1–3 h) and then publishes the blob. Two one-time requirements:
 
 ## 10. Copilot CLI bridge
 
-Use [rustup](https://rustup.rs) to build the [Copilot CLI bridge](README.md#copilot-cli-bridge) with the toolchain
+Use [rustup](https://rustup.rs) to build the [Copilot CLI bridge](docs/chat/bridge.md) with the toolchain
 pinned in [rust-toolchain.toml](desktop/copilot_bridge/rust-toolchain.toml), as CI does. Standalone Cargo is also
 supported but ignores the pin and must provide the `x86_64-pc-windows-msvc` standard library. Run Cargo from
 `desktop\copilot_bridge` so `.cargo\config.toml` prevents the SDK from downloading a CLI.

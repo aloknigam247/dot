@@ -225,7 +225,7 @@ layout width. Matching display metrics does not reproduce OxygenOS, the cutout, 
 
 ## Versioning
 
-See the repository's [independent component versioning](../README.md#versioning).
+See the repository's [independent component versioning](../common/AGENTS.md#versioning).
 
 ## Release signing
 

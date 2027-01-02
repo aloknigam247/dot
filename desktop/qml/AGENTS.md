@@ -1,6 +1,23 @@
 # Desktop QML
 
-## Entry points
+## Purpose
+
+The desktop app fits chat alongside the Neovim grid. During resizing the draft must survive and keys must
+reach the focused pane, which can be the grid even while chat is visible.
+
+## Decisions
+
+- Transcript rows are raw until an issue implements the [approved presentation](../../docs/design/implementation.md).
+  Don't format them as a side effect of other work.
+- Keep the user's preferred chat width in view state, not saved window settings. A temporary squeeze isn't a
+  request to change it. Use the same cell fit for a window resize and a size requested by Neovim.
+- The command panel is part of every attach, including a restart, independently of completion popups.
+  Don't add a setting for it, even one that is on by default.
+- Neovim edits the command, not a second QML editor.
+
+## Where to look
+
+### Entry points
 
 - [ChatPanel.qml](ChatPanel.qml): dot-native transcript UI; creates `ChatBackend` and exposes its transcript model and
   the input surface.
@@ -10,10 +27,13 @@
 
 QML registration lives in [CMakeLists.txt](../CMakeLists.txt).
 Use the [design index](../../docs/AGENTS.md) for geometry and color bindings instead of copying tokens into this guide.
+
+## Rules for changes
+
 Build through the [desktop guide](../AGENTS.md#build-and-deployment); select validation from the
 [test guide](../tests/AGENTS.md#required-evidence).
 
-## Binding and focus contract
+### Binding and focus contract
 
 - **Context:** [main.cpp](../src/main.cpp) supplies the application-owned context objects. Do not shadow a registered
   `QML_ELEMENT` with `setContextProperty`; expose bindable C++ state through `Q_PROPERTY` with NOTIFY.

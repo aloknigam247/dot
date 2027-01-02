@@ -17,8 +17,30 @@ Check the consuming manifests when changing asset paths.
 - [set_version.cjs](release/set_version.cjs): validates and updates the component's persisted version fields.
 
 The [semantic-release workflow](../.github/workflows/semantic-release.yml) invokes these from the repository root.
-Use [README versioning](../README.md#versioning) for release policy; do not hand-maintain another version list here.
+Use [Versioning](#versioning) for release policy; do not hand-maintain another version list here.
 Shared-path changes may affect both components according to the release configuration and CI path filters.
+
+## Versioning
+
+The [version workflow](../.github/workflows/semantic-release.yml) runs on its configured schedule or by manual dispatch on
+`main`. It versions Android and desktop dot independently, running them sequentially to avoid competing pushes.
+
+[release.config.cjs](release/release.config.cjs) defines each component's tag, version files, changelog, and release
+path filters.
+
+semantic-release uses conventional commits: `feat:` bumps minor, `fix:` and `perf:` bump patch, and breaking changes
+(`!` or a `BREAKING CHANGE:` footer) bump major. Without an existing component tag, its first version is `1.0.0`.
+Non-breaking documentation, chore, and refactor commits alone do not trigger a version.
+
+Android's `versionName` follows its semantic version; `versionCode` increases once per new Android version. Desktop
+versions stay synchronized, and C++/Windows executable metadata is generated from CMake's project version.
+The version workflow pushes version commits and tags only; it does not publish binaries.
+See [Android release signing](../android/README.md#release-signing) for optimized APK builds and protected-tag
+verification.
+
+Set the repository Actions secret `RELEASE_TOKEN` to a repository-scoped PAT with **Contents: read/write**. Its identity
+must be allowed to push directly to `main` and create tags. Checkout uses a read-only workflow token without persisting
+credentials; a missing or invalid release token fails the workflow. Do not delete or move version tags.
 
 ## Coverage
 
