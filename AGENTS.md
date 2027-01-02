@@ -5,7 +5,7 @@
 - **Purpose:** a Neovim GUI for Windows with built-in Copilot chat, plus an Android companion app.
 - **User:** a single user, on their own devices.
 
-On the desktop, the user edits in Neovim with chat beside it.
+On the desktop, the user edits in Neovim with chat beside it. The editor and its AI harness share the dot name.
 See [chat usage](docs/chat/usage.md) and the [Android companion](android/README.md).
 
 ## Boundaries
